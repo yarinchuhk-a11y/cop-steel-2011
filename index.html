@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CoP Steel 2011 — Standard Section Structural Designer</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- TOP NAVIGATION BAR -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">I</div>
+      <div class="brand-text">
+        <h1>
+          <span data-i18n="appTitle">CoP Steel 2011</span>
+          <span class="code-pill" data-i18n="codeBadge">HKBD CoP Steel 2011</span>
+        </h1>
+        <p data-i18n="appSubtitle">Standard Section Structural Designer</p>
+      </div>
+    </div>
+
+    <nav class="nav-tabs" role="tablist">
+      <button class="nav-tab active" data-view="design" data-i18n="navDesign">Member Check</button>
+      <button class="nav-tab" data-view="optimizer" data-i18n="navOptimizer">Section Optimizer</button>
+      <button class="nav-tab" data-view="catalogue" data-i18n="navCatalogue">Section Catalogue</button>
+      <button class="nav-tab" data-view="curves" data-i18n="navCurves">Buckling Curves</button>
+    </nav>
+
+    <div class="topbar-actions">
+      <button class="btn-top" id="btnLang">繁中 / EN</button>
+      <button class="btn-top primary" id="btnPrint" data-i18n="btnPrint">Print Calc Sheet</button>
+    </div>
+  </header>
+
+  <!-- MAIN WORKSPACE -->
+  <div class="workspace">
+    <!-- LEFT PARAMETER SIDEBAR -->
+    <aside class="sidebar">
+      <!-- Quick Presets -->
+      <div class="input-group-card">
+        <div class="input-group-title" data-i18n="secPresets">Quick Design Scenarios</div>
+        <div class="preset-grid" id="presetGrid"></div>
+      </div>
+
+      <!-- 1. Standard Section -->
+      <div class="input-group-card">
+        <div class="input-group-title" data-i18n="secSection">1. Standard Section</div>
+        <div class="field">
+          <label for="selFamily" data-i18n="labelFamily">Section Family</label>
+          <select id="selFamily"></select>
+        </div>
+        <div class="field">
+          <label for="inpSearch" data-i18n="labelSearch">Quick Filter</label>
+          <input type="text" id="inpSearch" placeholder="e.g. 305x165, 200x200..." />
+        </div>
+        <div class="field">
+          <label for="selSize" data-i18n="labelSize">Standard Designation</label>
+          <select id="selSize"></select>
+        </div>
+        <div class="field" id="formingWrap" style="display:none;">
+          <label for="selForming" data-i18n="labelForming">Hollow Section Process</label>
+          <select id="selForming">
+            <option value="HF" data-i18n="formingHF">Hot-Finished (HF - EN 10210)</option>
+            <option value="CF" data-i18n="formingCF">Cold-Formed (CF - EN 10219)</option>
+          </select>
+        </div>
+        <div id="weldedDimsWrap" style="display:none;">
+          <hr class="sub-divider" />
+          <div class="mini-note" style="font-weight:700;color:var(--brand);margin-bottom:6px;" data-i18n="weldedCustomTitle">Custom Welded Plate Dimensions (mm)</div>
+          <div class="grid-2">
+            <div class="field">
+              <label for="inpWeldD" data-i18n="labelWeldD">Depth D (mm)</label>
+              <input type="number" id="inpWeldD" step="10" min="50" max="3000" value="900" />
+            </div>
+            <div class="field">
+              <label for="inpWeldB" data-i18n="labelWeldB">Width B (mm)</label>
+              <input type="number" id="inpWeldB" step="10" min="40" max="2000" value="350" />
+            </div>
+          </div>
+          <div class="grid-3">
+            <div class="field">
+              <label for="inpWeldTw" data-i18n="labelWeldTw">Web tw</label>
+              <input type="number" id="inpWeldTw" step="1" min="4" max="120" value="14" />
+            </div>
+            <div class="field">
+              <label for="inpWeldTf" data-i18n="labelWeldTf">Flange Tf</label>
+              <input type="number" id="inpWeldTf" step="1" min="4" max="150" value="30" />
+            </div>
+            <div class="field">
+              <label for="inpWeldSw" data-i18n="labelWeldSw">Weld sw</label>
+              <input type="number" id="inpWeldSw" step="1" min="0" max="30" value="10" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. Material & Steel Grade -->
+      <div class="input-group-card">
+        <div class="input-group-title" data-i18n="secMaterial">2. Material & Steel Grade</div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="selGrade" data-i18n="labelGrade">Steel Grade</label>
+            <select id="selGrade">
+              <option value="S275">S275 (BS EN)</option>
+              <option value="S355" selected>S355 (BS EN)</option>
+              <option value="S460">S460 (BS EN)</option>
+              <option value="Q235">Q235 (GB Tbl 3.3)</option>
+              <option value="Q345">Q345 (GB Tbl 3.3)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="inpProjectRef" data-i18n="projectMeta">Project / Element Ref</label>
+            <input type="text" id="inpProjectRef" value="B1 — Typical Beam" />
+          </div>
+        </div>
+      </div>
+
+      <!-- 3. Factored Actions (ULS) & SLS -->
+      <div class="input-group-card">
+        <div class="input-group-title" data-i18n="secLoads">3. Factored Actions (ULS) & SLS</div>
+        <div class="field">
+          <label data-i18n="labelAxialType">Axial Force Type</label>
+          <div class="segmented" id="segAxialType">
+            <button type="button" data-axial="compression" class="active" data-i18n="axialComp">Compression (Fc)</button>
+            <button type="button" data-axial="tension" data-i18n="axialTens">Tension (Ft)</button>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="inpF" id="lblAxialForce" data-i18n="labelFc">Axial Compression Fc (kN)</label>
+            <input type="number" id="inpF" step="10" min="0" value="0" />
+          </div>
+          <div class="field">
+            <label for="inpMx" data-i18n="labelMx">Major Moment Mx (kNm)</label>
+            <input type="number" id="inpMx" step="5" min="0" value="220" />
+          </div>
+        </div>
+        <div class="grid-3">
+          <div class="field">
+            <label for="inpMy" data-i18n="labelMy">Minor My (kNm)</label>
+            <input type="number" id="inpMy" step="5" min="0" value="0" />
+          </div>
+          <div class="field">
+            <label for="inpVy" data-i18n="labelVy">Major Vy (kN)</label>
+            <input type="number" id="inpVy" step="5" min="0" value="145" />
+          </div>
+          <div class="field">
+            <label for="inpVx" data-i18n="labelVx">Minor Vx (kN)</label>
+            <input type="number" id="inpVx" step="5" min="0" value="0" />
+          </div>
+        </div>
+
+        <hr class="sub-divider" />
+        <div class="field">
+          <label for="selSlsType" data-i18n="slsHeading">Serviceability Deflection (SLS)</label>
+          <select id="selSlsType">
+            <option value="simple_udl" data-i18n="slsSimpleUdl">Simply Supported — UDL</option>
+            <option value="simple_pt" data-i18n="slsSimplePt">Simply Supported — Mid Point</option>
+            <option value="cant_udl" data-i18n="slsCantUdl">Cantilever — UDL</option>
+            <option value="fixed_udl" data-i18n="slsFixedUdl">Fixed-Fixed — UDL</option>
+          </select>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="inpSlsLoad" data-i18n="labelSlsLoad">Imposed Load (kN/m or kN)</label>
+            <input type="number" id="inpSlsLoad" step="1" min="0" value="18" />
+          </div>
+          <div class="field">
+            <label for="selSlsLimit" data-i18n="labelSlsLimit">Deflection Limit (Table 5.1)</label>
+            <select id="selSlsLimit">
+              <option value="360">L / 360 (Brittle finish)</option>
+              <option value="200">L / 200 (Other beams)</option>
+              <option value="180">L / 180 (Cantilever)</option>
+              <option value="600">L / 600 (Crane girder)</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- 4. Effective Lengths & Moment Factors -->
+      <div class="input-group-card">
+        <div class="input-group-title" data-i18n="secGeometry">4. Effective Lengths & Moment Factors</div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="inpL" data-i18n="labelLength">Member Length L (m)</label>
+            <input type="number" id="inpL" step="0.2" min="0.2" value="6.0" />
+          </div>
+          <div class="field">
+            <label for="inpKlt" data-i18n="labelKlt">LTB Factor k_LT</label>
+            <input type="number" id="inpKlt" step="0.05" min="0" max="3" value="0.50" />
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="inpKx" data-i18n="labelKx">Major k_x (L_Ex = k_x·L)</label>
+            <input type="number" id="inpKx" step="0.05" min="0.2" max="3" value="1.0" />
+          </div>
+          <div class="field">
+            <label for="inpKy" data-i18n="labelKy">Minor k_y (L_Ey = k_y·L)</label>
+            <input type="number" id="inpKy" step="0.05" min="0.2" max="3" value="1.0" />
+          </div>
+        </div>
+        <div class="grid-3">
+          <div class="field">
+            <label for="inpMlt" data-i18n="labelMlt">m_LT</label>
+            <input type="number" id="inpMlt" step="0.025" min="0.44" max="1.0" value="0.925" />
+          </div>
+          <div class="field">
+            <label for="inpMxFac" data-i18n="labelMxFactor">m_x</label>
+            <input type="number" id="inpMxFac" step="0.05" min="0.4" max="1.0" value="1.0" />
+          </div>
+          <div class="field">
+            <label for="inpMyFac" data-i18n="labelMyFactor">m_y</label>
+            <input type="number" id="inpMyFac" step="0.05" min="0.4" max="1.0" value="1.0" />
+          </div>
+        </div>
+        <div class="mlt-presets">
+          <button type="button" class="mlt-chip" data-mlt="1.0">Uniform (1.0)</button>
+          <button type="button" class="mlt-chip" data-mlt="0.925">UDL (0.925)</button>
+          <button type="button" class="mlt-chip" data-mlt="0.86">Point (0.86)</button>
+          <button type="button" class="mlt-chip" data-mlt="0.44">Rev Curv (0.44)</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- RIGHT MAIN CONTENT AREA -->
+    <main class="main-content">
+      <!-- Print-only formal HK structural calculation sheet header -->
+      <div class="print-only-header" id="printHeader">
+        <div>
+          <strong style="font-size:15px;">STRUCTURAL STEEL MEMBER DESIGN CALCULATION SHEET</strong><br />
+          <span>Design Code: Hong Kong Buildings Department — Code of Practice for the Structural Use of Steel 2011</span>
+        </div>
+        <div class="mono" style="text-align:right;" id="printMeta"></div>
+      </div>
+
+      <!-- VIEW 1: MEMBER CHECK -->
+      <section class="view-panel active" id="view-design">
+        <div id="statusBannerWrap"></div>
+        <div class="overview-grid">
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title" id="svgSectionTitle">Cross-Section Profile</h2>
+              <span class="clause-tag" id="svgClassTag">Class 1</span>
+            </div>
+            <div id="sectionSvgWrap"></div>
+          </div>
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title" data-i18n="propSummary">Geometric & Section Properties</h2>
+              <span class="clause-tag" id="propStandardTag">BS EN 10365</span>
+            </div>
+            <div class="props-grid" id="propsGrid"></div>
+          </div>
+        </div>
+
+        <div class="checks-grid" id="checksGrid"></div>
+      </section>
+
+      <!-- VIEW 2: SECTION OPTIMIZER -->
+      <section class="view-panel" id="view-optimizer">
+        <div class="card toolbar-card">
+          <div>
+            <h2 class="card-title" style="font-size:16px;" data-i18n="optTitle">Economical Section Optimizer</h2>
+            <p class="mini-note" style="margin-top:3px;" data-i18n="optSubtitle">Evaluates all standard sections under current design actions, lengths, and steel grade — sorted by minimum unit weight (kg/m).</p>
+            <div class="fam-checks" id="optFamilyChecks" style="margin-top:10px;"></div>
+          </div>
+          <div class="grid-3" style="min-width:310px;">
+            <div class="field">
+              <label for="optMaxDepth" data-i18n="optMaxDepth">Max Depth D (mm)</label>
+              <input type="number" id="optMaxDepth" value="1500" step="50" min="40" />
+            </div>
+            <div class="field">
+              <label for="optMaxUtil" data-i18n="optMaxUtil">Max Utilization</label>
+              <input type="number" id="optMaxUtil" value="1.00" step="0.05" min="0.1" max="2.0" />
+            </div>
+            <div class="field">
+              <label>&nbsp;</label>
+              <div class="mono" style="height:33px;display:flex;align-items:center;font-weight:700;color:var(--brand);" id="optCountLabel">0</div>
+            </div>
+          </div>
+        </div>
+        <div class="data-table-wrap" style="max-height:68vh;">
+          <table class="data-table" id="optTable">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Section</th>
+                <th>Family</th>
+                <th class="num">Mass (kg/m)</th>
+                <th class="num">D × B (mm)</th>
+                <th>Class</th>
+                <th class="num">py (MPa)</th>
+                <th class="num">Max UR</th>
+                <th>Governing Check</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="optTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- VIEW 3: SECTION CATALOGUE -->
+      <section class="view-panel" id="view-catalogue">
+        <div class="card toolbar-card">
+          <div>
+            <h2 class="card-title" style="font-size:16px;" data-i18n="catTitle">Standard Structural Steel Section Catalogue</h2>
+            <p class="mini-note" style="margin-top:3px;" data-i18n="catSubtitle">BS EN / BS 4-1 / EN 10210 / EN 10219 standard structural sections referenced in HK CoP Steel 2011.</p>
+          </div>
+          <div class="grid-2" style="min-width:340px;">
+            <div class="field">
+              <label for="catFamilyFilter">Family</label>
+              <select id="catFamilyFilter"></select>
+            </div>
+            <div class="field">
+              <label for="catSearch">Filter Designation</label>
+              <input type="text" id="catSearch" placeholder="e.g. 406x178, 250x250..." />
+            </div>
+          </div>
+        </div>
+        <div class="data-table-wrap" style="max-height:68vh;">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Designation</th>
+                <th>Family</th>
+                <th class="num">Mass (kg/m)</th>
+                <th class="num">D (mm)</th>
+                <th class="num">B (mm)</th>
+                <th class="num">t / T (mm)</th>
+                <th class="num">A (cm²)</th>
+                <th class="num">Ix (cm⁴)</th>
+                <th class="num">Iy (cm⁴)</th>
+                <th class="num">rx (cm)</th>
+                <th class="num">ry (cm)</th>
+                <th class="num">Sx (cm³)</th>
+                <th class="num">Zx (cm³)</th>
+                <th class="num">J (cm⁴)</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="catTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- VIEW 4: BUCKLING CURVES -->
+      <section class="view-panel" id="view-curves">
+        <div class="card" style="margin-bottom:16px;">
+          <h2 class="card-title" style="font-size:16px;" data-i18n="curTitle">HK CoP Steel 2011 Buckling Curves</h2>
+          <p class="mini-note" style="margin-top:3px;" data-i18n="curSubtitle">Compression strut curves (a0, a, b, c, d — Table 8.8 & Appendix 8.4) and Lateral-Torsional Buckling curve (Table 8.3a) for current py.</p>
+        </div>
+        <div class="charts-grid">
+          <div class="card">
+            <div class="card-header">
+              <h3 class="card-title">Compression Strut Curves (Table 8.8 / Appendix 8.4)</h3>
+              <span class="clause-tag" id="curveCompTag">Curves a / b</span>
+            </div>
+            <div id="compCurveWrap"></div>
+          </div>
+          <div class="card">
+            <div class="card-header">
+              <h3 class="card-title">Lateral-Torsional Buckling Curves (Table 8.3a Rolled &amp; 8.3b Welded)</h3>
+              <span class="clause-tag" id="curveLtbTag">Rolled α_LT = 7.0</span>
+            </div>
+            <div id="ltbCurveWrap"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>

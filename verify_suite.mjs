@@ -1,0 +1,186 @@
+// Automated Verification Suite for HK CoP Steel 2011 Designer
+import {
+  SECTION_FAMILIES,
+  getSectionsByFamily,
+  getAllSections,
+  buildWeldedIHSection,
+  buildWeldedBoxSection
+} from './js/sections.js';
+import { checkMemberCoP2011, calcCompressiveStrength, calcBendingStrengthLTB, getDesignStrength } from './js/copSteel.js';
+import { renderSectionSVG } from './js/sectionSvg.js';
+import { renderCompressionCurvesSVG, renderLTBCurveSVG } from './js/chartsSvg.js';
+import { I18N } from './js/i18n.js';
+
+let passed = 0;
+let failed = 0;
+
+function assert(cond, msg) {
+  if (cond) {
+    passed++;
+  } else {
+    failed++;
+    print('FAIL:', msg);
+  }
+}
+
+function approx(actual, expected, tolPct, label) {
+  const errPct = Math.abs(actual - expected) / Math.max(Math.abs(expected), 1e-9) * 100;
+  if (errPct <= tolPct) {
+    passed++;
+  } else {
+    failed++;
+    print(`FAIL: ${label} — actual=${actual}, expected=${expected}, err=${errPct.toFixed(2)}% > ${tolPct}%`);
+  }
+}
+
+// 1. Catalogue completeness across all 9 families
+const allHF = getAllSections('HF');
+const allCF = getAllSections('CF');
+print(`Total Standard Sections: ${allHF.length} across ${SECTION_FAMILIES.length} families`);
+assert(allHF.length >= 200, 'Should have >= 200 standard sections');
+for (const fam of SECTION_FAMILIES) {
+  const list = getSectionsByFamily(fam, 'HF');
+  assert(list.length >= 10, `Family ${fam} should have >= 10 sizes (got ${list.length})`);
+}
+
+// 2. Benchmark Section Properties against SCI Blue Book (BS 4-1 / EN 10210)
+const ub305 = getSectionsByFamily('UKB').find(s => s.name === '305x165x40');
+approx(ub305.mass, 40.3, 1.5, 'UKB 305x165x40 mass');
+approx(ub305.A, 51.3, 1.5, 'UKB 305x165x40 Area');
+approx(ub305.Ix, 8503, 1.5, 'UKB 305x165x40 Ix');
+approx(ub305.Iy, 764, 1.5, 'UKB 305x165x40 Iy');
+approx(ub305.Sx, 623, 1.5, 'UKB 305x165x40 Sx');
+approx(ub305.Zx, 560, 1.5, 'UKB 305x165x40 Zx');
+approx(ub305.rx, 12.9, 1.5, 'UKB 305x165x40 rx');
+approx(ub305.ry, 3.86, 1.5, 'UKB 305x165x40 ry');
+approx(ub305.u, 0.889, 2.0, 'UKB 305x165x40 u');
+
+const uc254 = getSectionsByFamily('UKC').find(s => s.name === '254x254x89');
+approx(uc254.mass, 88.9, 1.5, 'UKC 254x254x89 mass');
+approx(uc254.A, 113, 1.5, 'UKC 254x254x89 Area');
+approx(uc254.Ix, 14270, 1.5, 'UKC 254x254x89 Ix');
+approx(uc254.Iy, 4857, 1.5, 'UKC 254x254x89 Iy');
+approx(uc254.Sx, 1224, 1.5, 'UKC 254x254x89 Sx');
+
+const shs150 = getSectionsByFamily('SHS', 'HF').find(s => s.name === '150x150x8.0');
+approx(shs150.mass, 35.4, 1.0, 'SHS 150x150x8.0 HF mass');
+approx(shs150.A, 45.1, 1.0, 'SHS 150x150x8.0 HF Area');
+approx(shs150.Ix, 1491, 1.0, 'SHS 150x150x8.0 HF Ix');
+approx(shs150.Sx, 236, 1.0, 'SHS 150x150x8.0 HF Sx');
+
+const chs273 = getSectionsByFamily('CHS', 'HF').find(s => s.name === '273.0x10.0');
+approx(chs273.mass, 64.9, 1.0, 'CHS 273.0x10.0 mass');
+approx(chs273.A, 82.6, 1.0, 'CHS 273.0x10.0 Area');
+approx(chs273.Ix, 7154, 1.0, 'CHS 273.0x10.0 Ix');
+approx(chs273.Sx, 692, 1.0, 'CHS 273.0x10.0 Sx');
+
+// 3. Benchmark HK CoP Steel 2011 Table 3.2 Design Strength py
+assert(getDesignStrength('S275', 16) === 275, 'S275 t<=16 -> 275');
+assert(getDesignStrength('S275', 25) === 265, 'S275 t<=40 -> 265');
+assert(getDesignStrength('S355', 16) === 355, 'S355 t<=16 -> 355');
+assert(getDesignStrength('S355', 25) === 345, 'S355 t<=40 -> 345');
+assert(getDesignStrength('S460', 40) === 440, 'S460 t<=40 -> 440');
+
+// 4. Benchmark HK CoP Steel 2011 Table 8.8 / BS 5950 Table 24 Compressive Strength pc (py=275, lambda=100, E=205GPa)
+// Exact Table 8.8 values: Curve a=157, Curve b=141, Curve c=125, Curve d=111 MPa
+approx(calcCompressiveStrength(100, 275, 'a').pc, 157, 0.6, 'Table 8.8 py=275 λ=100 Curve a');
+approx(calcCompressiveStrength(100, 275, 'b').pc, 141, 0.6, 'Table 8.8 py=275 λ=100 Curve b');
+approx(calcCompressiveStrength(100, 275, 'c').pc, 125, 0.6, 'Table 8.8 py=275 λ=100 Curve c');
+approx(calcCompressiveStrength(100, 275, 'd').pc, 111, 0.6, 'Table 8.8 py=275 λ=100 Curve d');
+
+// 5. Benchmark HK CoP Steel 2011 Table 8.3a LTB Bending Strength pb (py=275, lambda_LT=100 -> ~126 MPa)
+approx(calcBendingStrengthLTB(100, 275).pb, 126, 2.0, 'Table 8.3a py=275 λ_LT=100 pb');
+approx(calcBendingStrengthLTB(30, 275).pb, 275, 0.5, 'Table 8.3a py=275 λ_LT=30 plateau pb=py');
+
+// 6. Run full member check + SVG generation across EVERY section in database (HF & CF)
+let svgErrors = 0;
+for (const sec of [...allHF, ...allCF]) {
+  const res = checkMemberCoP2011(sec, {
+    grade: 'S355',
+    forming: sec.forming || 'HF',
+    axialType: 'compression',
+    F_kN: 150,
+    Mx_kNm: 40,
+    My_kNm: 10,
+    Vy_kN: 45,
+    Vx_kN: 10,
+    L_m: 4.5,
+    kx: 1.0, ky: 1.0, kLT: 0.7,
+    mLT: 0.925, mx: 1.0, my: 1.0,
+    slsType: 'simple_udl', slsLoad: 8, slsLimitDiv: 360
+  });
+  if (!Number.isFinite(res.summary.maxUR) || Number.isNaN(res.summary.maxUR)) {
+    failed++;
+    print(`NaN UR for ${sec.family} ${sec.name}`);
+  }
+  const svg = renderSectionSVG(sec, res);
+  if (!svg.includes('<svg') || svg.includes('NaN')) {
+    svgErrors++;
+    print(`Bad SVG for ${sec.family} ${sec.name}`);
+  }
+}
+assert(svgErrors === 0, `Zero SVG NaN/render errors across ${allHF.length + allCF.length} sections`);
+
+// 7. Test Buckling Curve SVGs
+const sampleRes = checkMemberCoP2011(uc254, {
+  grade: 'S355', forming: 'HF', axialType: 'compression',
+  F_kN: 1450, Mx_kNm: 110, My_kNm: 45, Vy_kN: 55, Vx_kN: 20,
+  L_m: 4.5, kx: 0.85, ky: 0.85, kLT: 0.85, mLT: 0.85, mx: 0.85, my: 0.85
+});
+const compSvg = renderCompressionCurvesSVG(sampleRes);
+const ltbSvg = renderLTBCurveSVG(sampleRes);
+assert(compSvg.includes('<svg') && !compSvg.includes('NaN'), 'Compression curve SVG valid');
+assert(ltbSvg.includes('<svg') && !ltbSvg.includes('NaN'), 'LTB curve SVG valid');
+
+// 8. Welded Built-up I/H (WIH) & Welded Box (WBOX) Verification Tests
+const wih900 = buildWeldedIHSection('900x350x14x30', 900, 350, 14, 30, 10);
+// Hand calc: A = 2*350*30 + 840*14 = 21000 + 11760 = 32760 mm2 = 327.6 cm2
+approx(wih900.A, 327.6, 0.2, 'WIH 900x350x14x30 Area');
+approx(wih900.mass, 257.2, 0.5, 'WIH 900x350x14x30 Mass');
+// Hand calc: Ix = 2*(350*30^3/12 + 350*30*435^2) + 14*840^3/12 = 466,772 cm4
+approx(wih900.Ix, 466772, 0.5, 'WIH 900x350x14x30 Ix');
+
+const wbox500 = buildWeldedBoxSection('500x500x25x25', 500, 500, 25, 25, 10);
+// Hand calc: A = 500^2 - 450^2 = 47500 mm2 = 475.0 cm2
+approx(wbox500.A, 475.0, 0.2, 'WBOX 500x500x25x25 Area');
+// Hand calc: Ix = (500^4 - 450^4)/12 = 179,114.6 cm4
+approx(wbox500.Ix, 179114.6, 0.5, 'WBOX 500x500x25x25 Ix');
+// Bredt-Batho J = 2*(475^2)*(475^2) / (475/25 + 475/25) = 267,659.7 cm4
+approx(wbox500.J, 267659.7, 0.5, 'WBOX 500x500x25x25 Torsion J');
+
+// Verify Table 8.3b Welded pb < Table 8.3a Rolled pb in intermediate slenderness range (lambda_LT = 65, py=345)
+const pbRolled65 = calcBendingStrengthLTB(65, 345, false).pb;
+const pbWelded65 = calcBendingStrengthLTB(65, 345, true).pb;
+assert(pbWelded65 < pbRolled65, `Welded Table 8.3b pb (${pbWelded65.toFixed(1)}) < Rolled Table 8.3a pb (${pbRolled65.toFixed(1)}) at λ_LT=65`);
+
+// Verify WIH Plate Girder Preset & Welded Rules (62*eps shear buckling, Table 8.3b LTB, py-20 compression)
+const wihRes = checkMemberCoP2011(wih900, {
+  grade: 'S355', forming: 'HF', axialType: 'compression',
+  F_kN: 0, Mx_kNm: 2450, My_kNm: 0, Vy_kN: 880, Vx_kN: 0,
+  L_m: 14.0, kx: 1.0, ky: 1.0, kLT: 0.25, mLT: 0.925, mx: 1.0, my: 1.0,
+  slsType: 'simple_udl', slsLoad: 32, slsLimitDiv: 360
+});
+assert(wihRes.shear.shearBucklingCoeff === 62, 'WIH uses 62*eps shear buckling threshold');
+assert(wihRes.ltb.tableRef === 'Table 8.3b (Welded)', 'WIH uses Table 8.3b Welded LTB');
+assert(wihRes.axial.weldedReduction === 20 && wihRes.axial.pyComp === 325, 'WIH reduces py by 20 MPa for compression buckling');
+assert(wihRes.summary.pass, `WIH Plate Girder preset passes (UR=${wihRes.summary.maxUR})`);
+
+// Verify WBOX Mega Column Preset (LTB exempt square box, Curve b/b, py-20)
+const wboxRes = checkMemberCoP2011(wbox500, {
+  grade: 'S355', forming: 'HF', axialType: 'compression',
+  F_kN: 8200, Mx_kNm: 420, My_kNm: 260, Vy_kN: 180, Vx_kN: 95,
+  L_m: 5.5, kx: 0.85, ky: 0.85, kLT: 0.85, mLT: 1.0, mx: 0.85, my: 0.85
+});
+assert(wboxRes.ltb.exempt === true, 'Square WBOX is LTB exempt');
+assert(wboxRes.axial.curves.x === 'b' && wboxRes.axial.curves.y === 'b', 'WBOX T<=40 uses Curve b/b');
+assert(wboxRes.axial.pyComp === 325, 'WBOX reduces py by 20 MPa for compression buckling');
+assert(wboxRes.summary.pass, `WBOX Mega Column preset passes (UR=${wboxRes.summary.maxUR})`);
+
+// 9. Check Bilingual i18n parity
+const enKeys = Object.keys(I18N.en);
+const zhKeys = Object.keys(I18N.zh);
+assert(enKeys.length === zhKeys.length, `i18n EN (${enKeys.length}) and ZH (${zhKeys.length}) key parity`);
+
+print(`\n=== VERIFICATION COMPLETE: ${passed} passed, ${failed} failed ===`);
+print(`Sample WIH 900x350x14x30 (S355): Class=${wihRes.classification.sectionClass}, Mcx=${wihRes.moment.Mcx_kNm}kNm, Mb=${wihRes.ltb.Mb_kNm}kNm, MaxUR=${wihRes.summary.maxUR} (${wihRes.summary.pass ? 'PASS' : 'FAIL'})`);
+print(`Sample WBOX 500x500x25x25 (S355): Class=${wboxRes.classification.sectionClass}, Pc=${wboxRes.axial.Pc_kN}kN, Mcx=${wboxRes.moment.Mcx_kNm}kNm, MaxUR=${wboxRes.summary.maxUR} (${wboxRes.summary.pass ? 'PASS' : 'FAIL'})`);
