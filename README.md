@@ -2,6 +2,10 @@
 
 Interactive structural steel member design web application following the **Hong Kong Buildings Department Code of Practice for the Structural Use of Steel 2011**.
 
+- **Live Web App**: https://yarinchuhk-a11y.github.io/cop-steel-2011/
+- **團隊交接說明 / Project Handoff Guide**: [HANDOFF.md](./HANDOFF.md)
+- **Antigravity / AI Agent Context**: [AGENTS.md](./AGENTS.md)
+
 ## Features
 
 - **11 Section Families (350+ sections + Custom Welded Plate Builder)**:
