@@ -10,6 +10,7 @@ import { checkMemberCoP2011, calcCompressiveStrength, calcBendingStrengthLTB, ge
 import { renderSectionSVG } from './js/sectionSvg.js';
 import { renderCompressionCurvesSVG, renderLTBCurveSVG } from './js/chartsSvg.js';
 import { I18N } from './js/i18n.js';
+import { buildCalcSheetXlsx } from './js/exportExcel.js';
 
 let passed = 0;
 let failed = 0;
@@ -180,6 +181,67 @@ assert(wboxRes.summary.pass, `WBOX Mega Column preset passes (UR=${wboxRes.summa
 const enKeys = Object.keys(I18N.en);
 const zhKeys = Object.keys(I18N.zh);
 assert(enKeys.length === zhKeys.length, `i18n EN (${enKeys.length}) and ZH (${zhKeys.length}) key parity`);
+
+// 10. Verify Native Excel (.xlsx) Calculation Sheet Generation (EN, ZH, Welded, LTB-Exempt, Tension)
+function decodeAscii(bytes) {
+  let s = '';
+  for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+  return s;
+}
+
+const excelCases = [
+  {
+    label: 'Rolled UKB (EN)',
+    sec: ub305,
+    state: {
+      lang: 'en', projectRef: 'B1 — Floor Beam', grade: 'S355', forming: 'HF',
+      axialType: 'compression', F_kN: 0, Mx_kNm: 180, My_kNm: 0, Vy_kN: 110, Vx_kN: 0,
+      L_m: 6.0, kx: 1.0, ky: 1.0, kLT: 0.5, mLT: 0.925, mx: 1.0, my: 1.0,
+      slsType: 'simple_udl', slsLoad: 15, slsLimitDiv: 360
+    }
+  },
+  {
+    label: 'Welded WIH (ZH)',
+    sec: wih900,
+    state: {
+      lang: 'zh', projectRef: 'PG1 — 轉移桁架焊接梁', grade: 'S355', forming: 'HF',
+      axialType: 'compression', F_kN: 0, Mx_kNm: 2450, My_kNm: 0, Vy_kN: 880, Vx_kN: 0,
+      L_m: 14.0, kx: 1.0, ky: 1.0, kLT: 0.25, mLT: 0.925, mx: 1.0, my: 1.0,
+      slsType: 'simple_udl', slsLoad: 32, slsLimitDiv: 360
+    }
+  },
+  {
+    label: 'Welded WBOX LTB-Exempt (EN)',
+    sec: wbox500,
+    state: {
+      lang: 'en', projectRef: 'BC1 — Mega Box Col', grade: 'S355', forming: 'HF',
+      axialType: 'compression', F_kN: 8200, Mx_kNm: 420, My_kNm: 260, Vy_kN: 180, Vx_kN: 95,
+      L_m: 5.5, kx: 0.85, ky: 0.85, kLT: 0.85, mLT: 1.0, mx: 0.85, my: 0.85,
+      slsType: 'simple_udl', slsLoad: 0, slsLimitDiv: 360
+    }
+  },
+  {
+    label: 'Tension Angle (EN)',
+    sec: getSectionsByFamily('EA').find(s => s.name === '100x100x10'),
+    state: {
+      lang: 'en', projectRef: 'T1 — Tension Tie', grade: 'S275', forming: 'HF',
+      axialType: 'tension', F_kN: 320, Mx_kNm: 5, My_kNm: 2, Vy_kN: 10, Vx_kN: 0,
+      L_m: 3.5, kx: 1.0, ky: 1.0, kLT: 1.0, mLT: 1.0, mx: 1.0, my: 1.0,
+      slsType: 'simple_udl', slsLoad: 0, slsLimitDiv: 200
+    }
+  }
+];
+
+for (const tc of excelCases) {
+  const r = checkMemberCoP2011(tc.sec, tc.state);
+  const { bytes, filename, sheetNames } = buildCalcSheetXlsx(tc.sec, r, tc.state);
+  const isZip = bytes.length > 4000 && bytes[0] === 0x50 && bytes[1] === 0x4B && bytes[2] === 0x03 && bytes[3] === 0x04;
+  const raw = decodeAscii(bytes);
+  assert(isZip, `XLSX valid ZIP header & size for ${tc.label} (${bytes.length} bytes)`);
+  assert(filename.endsWith('.xlsx') && !/[\\/:*?"<>|]/.test(filename), `XLSX safe filename for ${tc.label}: ${filename}`);
+  assert(sheetNames.length === 2 && raw.includes('xl/worksheets/sheet1.xml') && raw.includes('xl/styles.xml'), `XLSX OOXML structure complete for ${tc.label}`);
+  assert(!raw.includes('NaN') && !raw.includes('undefined'), `XLSX contains zero NaN/undefined for ${tc.label}`);
+}
 
 print(`\n=== VERIFICATION COMPLETE: ${passed} passed, ${failed} failed ===`);
 print(`Sample WIH 900x350x14x30 (S355): Class=${wihRes.classification.sectionClass}, Mcx=${wihRes.moment.Mcx_kNm}kNm, Mb=${wihRes.ltb.Mb_kNm}kNm, MaxUR=${wihRes.summary.maxUR} (${wihRes.summary.pass ? 'PASS' : 'FAIL'})`);

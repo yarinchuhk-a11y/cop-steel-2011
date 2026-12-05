@@ -11,6 +11,7 @@ import {
 import { checkMemberCoP2011 } from './copSteel.js';
 import { renderSectionSVG } from './sectionSvg.js';
 import { renderCompressionCurvesSVG, renderLTBCurveSVG } from './chartsSvg.js';
+import { exportCalcSheetToExcel } from './exportExcel.js';
 
 // Realistic Hong Kong structural engineering presets
 const PRESETS = [
@@ -390,6 +391,13 @@ function bindEvents() {
     renderPresets();
     populateFamilySelects();
     recalculateAndRender();
+  });
+
+  // Export Calculation Sheet to Excel (.xlsx)
+  $('btnExportExcel').addEventListener('click', () => {
+    const section = getCurrentSection();
+    const result = checkMemberCoP2011(section, state);
+    exportCalcSheetToExcel(section, result, state);
   });
 
   // Print Calculation Sheet

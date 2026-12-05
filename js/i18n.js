@@ -10,6 +10,7 @@ export const I18N = {
     navCatalogue: 'Section Catalogue',
     navCurves: 'Buckling Curves',
     btnPrint: 'Print Calc Sheet',
+    btnExportExcel: 'Export Excel',
     btnReset: 'Reset',
     // Left panel sections
     secSection: '1. Standard Section',
@@ -123,6 +124,7 @@ export const I18N = {
     navCatalogue: '標準型鋼庫',
     navCurves: '穩定曲線',
     btnPrint: '列印計算書',
+    btnExportExcel: '匯出 Excel',
     btnReset: '重設參數',
     secSection: '1. 標準型鋼選擇',
     secMaterial: '2. 鋼材等級與強度',

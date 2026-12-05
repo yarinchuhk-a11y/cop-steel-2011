@@ -21,7 +21,8 @@ This file provides project context, engineering invariants, and workflow instruc
 - `js/sectionSvg.js` — Parametric CAD-style SVG cross-section renderer (dimensions, axes, fillets, and fillet weld triangles `sw` for `WIH`/`WBOX`).
 - `js/chartsSvg.js` — Interactive SVG plots for Compression Strut Curves (`a0, a, b, c, d` — Table 8.8) and dual LTB Curves (`Table 8.3a` Rolled + `Table 8.3b` Welded).
 - `js/i18n.js` — Bilingual EN / 繁體中文 dictionary.
-- `js/app.js` — UI controller, state management, 8 HK design presets, custom welded plate bindings, Section Optimizer, Section Catalogue, and Print Calc Sheet trigger.
+- `js/exportExcel.js` — Zero-dependency native Excel (`.xlsx` OOXML) calculation sheet exporter with live Excel formulas, A4 portrait print layout, and copy-ready schedule tab.
+- `js/app.js` — UI controller, state management, 8 HK design presets, custom welded plate bindings, Section Optimizer, Section Catalogue, Excel export, and Print Calc Sheet trigger.
 - `verify_suite.mjs` — Automated verification suite (64 assertions) covering section mechanics, CoP Steel 2011 benchmark tables, SVG rendering, and i18n parity.
 
 ## 3. Critical HK CoP Steel 2011 Engineering Invariants
