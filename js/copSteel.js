@@ -2,6 +2,8 @@
 // Pure Structural Design & Verification Engine for All Standard Sections
 
 export const E_STEEL = 205000; // N/mm2 (Clause 3.1.6)
+export const NU_STEEL = 0.3;   // Poisson's ratio (Clause 3.1.6)
+export const G_STEEL = E_STEEL / (2 * (1 + NU_STEEL)); // ~78,846.2 N/mm2 (Clause 3.1.6)
 const PI = Math.PI;
 
 // Robertson constants (Appendix 8.4 / Table 8.8)
@@ -337,6 +339,7 @@ export function checkMemberCoP2011(section, inputs) {
     My_kNm = 0,
     Vy_kN = 0,
     Vx_kN = 0,
+    T_kNm = 0,
     L_m = 6.0,
     kx = 1.0,
     ky = 1.0,
@@ -355,6 +358,7 @@ export function checkMemberCoP2011(section, inputs) {
   const My = Math.abs(My_kNm);
   const Vy = Math.abs(Vy_kN);
   const Vx = Math.abs(Vx_kN);
+  const T_abs = Math.abs(T_kNm);
   const L_mm = Math.max(100, L_m * 1000);
 
   // 1. Material Design Strength (Section 3.1, Table 3.2 / 3.3)
@@ -698,6 +702,93 @@ export function checkMemberCoP2011(section, inputs) {
     pass: urSls <= 1.0
   };
 
+  // 9. Torsion & Combined Shear-Torsion Check (HK CoP Steel 2011 Cl. 8.2.4 / SCI P385 / EN 1993-1-1 Cl. 6.2.7)
+  const J_mm4 = section.J * 1e4;
+  const pv_MPa = 0.6 * py;
+  const isClosed = ['CHS', 'SHS', 'RHS', 'WBOX'].includes(section.family);
+  const hasWarping = ['UKB', 'UKC', 'UKBP', 'PFC', 'WIH'].includes(section.family);
+  let Ak_mm2 = 0;
+  let Wt_mm3 = 0;
+  let wtFormulaNote = '';
+  if (section.family === 'CHS') {
+    Ak_mm2 = (PI / 4) * Math.pow(section.D - section.t, 2);
+    Wt_mm3 = J_mm4 / (section.D / 2);
+    wtFormulaNote = 'Closed CHS: Wt = J / (D/2)';
+  } else if (section.family === 'SHS' || section.family === 'RHS') {
+    const rc = Math.max(0, section.r - section.t / 2);
+    Ak_mm2 = (section.D - section.t) * (section.B - section.t) - rc * rc * (4 - PI);
+    Wt_mm3 = 2 * Ak_mm2 * section.t;
+    wtFormulaNote = 'Closed Hollow (Bredt-Batho): Wt = 2·Ak·t';
+  } else if (section.family === 'WBOX') {
+    Ak_mm2 = (section.D - section.T) * (section.B - section.t);
+    Wt_mm3 = 2 * Ak_mm2 * Math.min(section.t, section.T);
+    wtFormulaNote = 'Closed Welded Box (Bredt-Batho): Wt = 2·Ak·min(tw, Tf)';
+  } else {
+    Wt_mm3 = section.tMax > 0 ? J_mm4 / section.tMax : 0;
+    wtFormulaNote = 'Open Section (St. Venant): Wt = J / t_max';
+  }
+
+  const Tc_kNm = (pv_MPa * Wt_mm3) / 1e6;
+  const tauT_MPa = Wt_mm3 > 0 ? (T_abs * 1e6) / Wt_mm3 : 0;
+  const urTorsionPure = (T_abs > 0 && Tc_kNm > 0) ? T_abs / Tc_kNm : 0;
+
+  // Combined Shear + Torsion Interaction
+  let tauTw_MPa = tauT_MPa;
+  let tauTf_MPa = tauT_MPa;
+  let urVT_web = 0;
+  let urVT_flange = 0;
+  let urShearTorsion = 0;
+  if (T_abs > 0) {
+    if (isClosed) {
+      // Closed section: shear flow & direct shear add linearly along the same wall
+      urVT_web = urVy + urTorsionPure;
+      urVT_flange = urVx + urTorsionPure;
+      urShearTorsion = Math.max(urVT_web, urVT_flange);
+    } else {
+      // Open section (SCI P385 / EN 1993-1-1 Eq. 6.25): quadratic shear + linear St. Venant torsion
+      tauTw_MPa = J_mm4 > 0 ? (T_abs * 1e6 * section.t) / J_mm4 : 0;
+      tauTf_MPa = J_mm4 > 0 ? (T_abs * 1e6 * section.T) / J_mm4 : 0;
+      urVT_web = urVy * urVy + (pv_MPa > 0 ? tauTw_MPa / pv_MPa : 0);
+      urVT_flange = urVx * urVx + (pv_MPa > 0 ? tauTf_MPa / pv_MPa : 0);
+      urShearTorsion = Math.max(urVT_web, urVT_flange);
+    }
+  }
+
+  const urTorsionGov = T_abs > 0 ? Math.max(urTorsionPure, urShearTorsion) : 0;
+  const twistRad = (T_abs > 0 && G_STEEL > 0 && J_mm4 > 0) ? (T_abs * 1e6 * L_mm) / (G_STEEL * J_mm4) : 0;
+  const twistDeg = (twistRad * 180) / PI;
+
+  // Warping parameters for open flanged sections (reference)
+  const hs_mm = Math.max(1, section.D - section.T);
+  const Iw_mm6 = hasWarping ? (Iy_mm4 * hs_mm * hs_mm) / 4 : 0;
+  const aChar_mm = (hasWarping && G_STEEL > 0 && J_mm4 > 0) ? Math.sqrt((E_STEEL * Iw_mm6) / (G_STEEL * J_mm4)) : 0;
+  const L_over_a = aChar_mm > 0 ? L_mm / aChar_mm : 0;
+
+  const torsionResult = {
+    active: T_abs > 0,
+    isClosed,
+    hasWarping,
+    G_MPa: +G_STEEL.toFixed(1),
+    pv_MPa: +pv_MPa.toFixed(1),
+    Ak_mm2: +Ak_mm2.toFixed(0),
+    Wt_cm3: +(Wt_mm3 / 1e3).toFixed(2),
+    wtFormulaNote,
+    Tc_kNm: +Tc_kNm.toFixed(2),
+    tauT_MPa: +tauT_MPa.toFixed(1),
+    tauTw_MPa: +tauTw_MPa.toFixed(1),
+    tauTf_MPa: +tauTf_MPa.toFixed(1),
+    urPure: +urTorsionPure.toFixed(3),
+    urVT_web: +urVT_web.toFixed(3),
+    urVT_flange: +urVT_flange.toFixed(3),
+    urVT: +urShearTorsion.toFixed(3),
+    ur: +urTorsionGov.toFixed(3),
+    twistDeg: +twistDeg.toFixed(2),
+    Iw_dm6: +(Iw_mm6 / 1e12).toFixed(4),
+    aChar_mm: +aChar_mm.toFixed(0),
+    L_over_a: +L_over_a.toFixed(2),
+    pass: urTorsionGov <= 1.0
+  };
+
   // Overall Governing Check
   const allChecks = [
     { key: 'Shear (Cl. 8.2.1)', ur: urShear },
@@ -706,6 +797,9 @@ export function checkMemberCoP2011(section, inputs) {
     { key: axialType === 'compression' ? 'Compression (Cl. 8.7)' : 'Tension (Cl. 8.6)', ur: axialResult.ur },
     { key: 'Combined Interaction (Cl. 8.9)', ur: combinedResult.ur }
   ];
+  if (torsionResult.active) {
+    allChecks.push({ key: 'Torsion & Shear-Torsion (Cl. 8.2.4)', ur: torsionResult.ur });
+  }
   if (slsResult.active) {
     allChecks.push({ key: 'Deflection SLS (Tbl. 5.1)', ur: slsResult.ur });
   }
@@ -772,6 +866,7 @@ export function checkMemberCoP2011(section, inputs) {
     ltb: ltbResult,
     axial: axialResult,
     combined: combinedResult,
+    torsion: torsionResult,
     sls: slsResult,
     summary: {
       pass: overallPass,

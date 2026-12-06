@@ -612,6 +612,15 @@ function buildCalcSheet(section, res, state, S) {
     { f: `D${sb.nextRowNum()}*1000`, v: (+state.Vx_kN || 0) * 1000, s: S.NUM0 },
     { v: 'N', s: S.TEXT_C }
   );
+  const rT = addStep(
+    L('Factored Torsion Moment', '設計扭矩 (ULS)'),
+    'T',
+    'Factored ULS torsional moment (Cl. 8.2.4)',
+    { v: +state.T_kNm || 0, s: S.INP_2 },
+    'kNm',
+    { f: `D${sb.nextRowNum()}*1000000`, v: (+state.T_kNm || 0) * 1e6, s: S.NUM0 },
+    { v: 'N·mm', s: S.TEXT_C }
+  );
 
   // Member Length & Buckling Factors
   const rL = addStep(
@@ -1682,9 +1691,254 @@ function buildCalcSheet(section, res, state, S) {
     { f: `IF(D${sb.nextRowNum()}<=1,"${passWord}","${failWord}")`, t: 'str', v: cb.pass ? passWord : failWord, s: cb.pass ? S.BADGE_PASS : S.BADGE_FAIL }
   );
 
-  // -------------------- STEP 8: SERVICEABILITY DEFLECTION (SLS) --------------------
+  // -------------------- STEP 8: TORSION & SHEAR-TORSION INTERACTION --------------------
+  const tor = res.torsion;
+  sb.addMergedBanner(
+    `8. ${L('TORSION & COMBINED SHEAR-TORSION CHECK', '抗扭與剪扭組合驗算')} — Cl. 8.2.4 / SCI P385 (${tor.isClosed ? L('Closed Section', '閉口截面') : L('Open Section', '開口截面')})`,
+    S.CHK_HDR, 7, 20
+  );
+
+  const rG = addStep(
+    L('Shear Modulus of Elasticity', '鋼材剪切模量'),
+    'G',
+    '= E / (2 × (1 + 0.3)) (Cl. 3.1.6)',
+    { f: `D${rE}/(2*(1+0.3))`, v: tor.G_MPa, s: S.NUM1 },
+    'N/mm²',
+    { v: 'ν = 0.30', s: S.TEXT_C },
+    { v: 'Cl. 3.1.6', s: S.TEXT_C }
+  );
+  const rPv = addStep(
+    L('Shear Design Strength', '抗剪設計強度'),
+    'p_v',
+    '= 0.6 × p_y (Cl. 8.2.1)',
+    { f: `0.6*D${rPy}`, v: tor.pv_MPa, s: S.NUM1 },
+    'N/mm²',
+    { v: '—', s: S.TEXT_C },
+    { v: 'Cl. 8.2.1', s: S.TEXT_C }
+  );
+
+  let rAk, rWt;
+  if (fam === 'CHS') {
+    rAk = addStep(
+      L('Enclosed Mean Area', '箱內平均包圍面積'),
+      'A_k',
+      '= (π / 4) × (D − t)²',
+      { f: `(PI()/4)*(D${rD}-D${rTw})^2`, v: tor.Ak_mm2, s: S.NUM0 },
+      'mm²',
+      { v: '—', s: S.TEXT_C },
+      { v: 'Closed CHS', s: S.TEXT_C }
+    );
+    rWt = addStep(
+      L('Elastic Torsional Section Modulus', '抗扭截面模量'),
+      'W_t',
+      '= (J_mm4 / (D / 2)) / 1000',
+      { f: `(F${rJ}/(D${rD}/2))/1000`, v: tor.Wt_cm3, s: S.NUM2_BOLD },
+      'cm³',
+      { f: `D${sb.nextRowNum()}*1000`, v: tor.Wt_cm3 * 1000, s: S.NUM0 },
+      { v: 'mm³ (Wt_mm3)', s: S.TEXT_C }
+    );
+  } else if (isHollowRect) {
+    rAk = addStep(
+      L('Enclosed Mean Area (EN 10210/10219)', '箱內平均包圍面積'),
+      'A_k',
+      '= (D−t)·(B−t) − MAX(0, r−t/2)²·(4−π)',
+      { f: `(D${rD}-D${rTw})*(D${rB}-D${rTw})-(MAX(0,D${rRad}-D${rTw}/2)^2)*(4-PI())`, v: tor.Ak_mm2, s: S.NUM0 },
+      'mm²',
+      { v: '—', s: S.TEXT_C },
+      { v: 'Bredt-Batho', s: S.TEXT_C }
+    );
+    rWt = addStep(
+      L('Torsional Section Modulus (Closed)', '閉口抗扭截面模量'),
+      'W_t',
+      '= (2 × A_k × t) / 1000',
+      { f: `(2*D${rAk}*D${rTw})/1000`, v: tor.Wt_cm3, s: S.NUM2_BOLD },
+      'cm³',
+      { f: `D${sb.nextRowNum()}*1000`, v: tor.Wt_cm3 * 1000, s: S.NUM0 },
+      { v: 'mm³ (Wt_mm3)', s: S.TEXT_C }
+    );
+  } else if (fam === 'WBOX') {
+    rAk = addStep(
+      L('Enclosed Mean Area (Welded Box)', '焊接箱型平均包圍面積'),
+      'A_k',
+      '= (D − Tf) × (B − tw)',
+      { f: `(D${rD}-D${rTf})*(D${rB}-D${rTw})`, v: tor.Ak_mm2, s: S.NUM0 },
+      'mm²',
+      { v: '—', s: S.TEXT_C },
+      { v: 'Bredt-Batho', s: S.TEXT_C }
+    );
+    rWt = addStep(
+      L('Torsional Section Modulus (Closed Box)', '焊接箱型抗扭模量'),
+      'W_t',
+      '= (2 × A_k × MIN(tw, Tf)) / 1000',
+      { f: `(2*D${rAk}*MIN(D${rTw},D${rTf}))/1000`, v: tor.Wt_cm3, s: S.NUM2_BOLD },
+      'cm³',
+      { f: `D${sb.nextRowNum()}*1000`, v: tor.Wt_cm3 * 1000, s: S.NUM0 },
+      { v: 'mm³ (Wt_mm3)', s: S.TEXT_C }
+    );
+  } else {
+    rWt = addStep(
+      L('St. Venant Torsional Modulus (Open)', '開口聖維南抗扭模量'),
+      'W_t',
+      '= (J_mm4 / t_max) / 1000',
+      { f: `IF(D${rTmax}>0,(F${rJ}/D${rTmax})/1000,0)`, v: tor.Wt_cm3, s: S.NUM2_BOLD },
+      'cm³',
+      { f: `D${sb.nextRowNum()}*1000`, v: tor.Wt_cm3 * 1000, s: S.NUM0 },
+      { v: 'mm³ (Wt_mm3)', s: S.TEXT_C }
+    );
+  }
+
+  const rTc = addStep(
+    L('Pure Torsional Resistance Capacity', '純抗扭承載力'),
+    'T_c',
+    '= p_v × W_t,mm3 / 10⁶',
+    { f: `D${rPv}*F${rWt}/1000000`, v: tor.Tc_kNm, s: S.NUM2_BOLD },
+    'kNm',
+    { f: `ABS(D${rT})`, v: Math.abs(+state.T_kNm || 0), s: S.NUM2 },
+    { v: 'Applied T', s: S.TEXT_C }
+  );
+  const rTauT = addStep(
+    L('Maximum Torsional Shear Stress', '最大扭轉剪應力'),
+    'τ_t',
+    '= (|T| × 10⁶) / W_t,mm3',
+    { f: `IF(F${rWt}>0,(ABS(D${rT})*1000000)/F${rWt},0)`, v: tor.tauT_MPa, s: S.NUM1 },
+    'N/mm²',
+    { f: `D${rPv}`, v: tor.pv_MPa, s: S.NUM1 },
+    { v: 'Limit 0.6·py', s: S.TEXT_C }
+  );
+  void rTauT;
+  const rUrTPure = addStep(
+    L('Pure Torsion Utilization Ratio', '純抗扭應力比'),
+    'UR_T0',
+    '= |T| / T_c',
+    { f: `IF(AND(ABS(D${rT})>0,D${rTc}>0),ABS(D${rT})/D${rTc},0)`, v: tor.urPure, s: tor.active ? urStyle(S, tor.urPure) : S.NUM3 },
+    'UR',
+    { v: 1.0, s: S.NUM3 },
+    { f: `IF(ABS(D${rT})<=0,"${naWord}",IF(D${sb.nextRowNum()}<=1,"${passWord}","${failWord}"))`, t: 'str', v: !tor.active ? naWord : (tor.urPure <= 1 ? passWord : failWord), s: !tor.active ? S.BADGE_INFO : (tor.urPure <= 1 ? S.BADGE_PASS : S.BADGE_FAIL) }
+  );
+
+  let rUrVT;
+  if (tor.isClosed) {
+    const rVTWeb = addStep(
+      L('Major Shear + Torsion Interaction (Closed)', '強軸剪扭線性組合 (閉口)'),
+      'UR_VTy',
+      '= UR_Vy + UR_T0 (EN 1993-1-1 Eq. 6.26)',
+      { f: `IF(ABS(D${rT})>0,D${rUrVy}+D${rUrTPure},0)`, v: tor.urVT_web, s: tor.active ? urStyle(S, tor.urVT_web) : S.NUM3 },
+      'UR',
+      { v: 1.0, s: S.NUM3 },
+      { f: `IF(ABS(D${rT})<=0,"${naWord}",IF(D${sb.nextRowNum()}<=1,"${passWord}","${failWord}"))`, t: 'str', v: !tor.active ? naWord : (tor.urVT_web <= 1 ? passWord : failWord), s: !tor.active ? S.BADGE_INFO : (tor.urVT_web <= 1 ? S.BADGE_PASS : S.BADGE_FAIL) }
+    );
+    const rVTFlg = addStep(
+      L('Minor Shear + Torsion Interaction (Closed)', '弱軸剪扭線性組合 (閉口)'),
+      'UR_VTx',
+      '= UR_Vx + UR_T0',
+      { f: `IF(ABS(D${rT})>0,D${rUrVx}+D${rUrTPure},0)`, v: tor.urVT_flange, s: tor.active ? urStyle(S, tor.urVT_flange) : S.NUM3 },
+      'UR',
+      { v: 1.0, s: S.NUM3 },
+      { f: `IF(ABS(D${rT})<=0,"${naWord}",IF(D${sb.nextRowNum()}<=1,"${passWord}","${failWord}"))`, t: 'str', v: !tor.active ? naWord : (tor.urVT_flange <= 1 ? passWord : failWord), s: !tor.active ? S.BADGE_INFO : (tor.urVT_flange <= 1 ? S.BADGE_PASS : S.BADGE_FAIL) }
+    );
+    rUrVT = addStep(
+      L('Governing Shear-Torsion Interaction', '控制剪扭組合應力比'),
+      'UR_VT',
+      '= MAX(UR_VTy, UR_VTx)',
+      { f: `MAX(D${rVTWeb},D${rVTFlg})`, v: tor.urVT, s: tor.active ? urStyle(S, tor.urVT) : S.NUM3 },
+      'UR',
+      { v: 1.0, s: S.NUM3 },
+      { f: `IF(ABS(D${rT})<=0,"${naWord}",IF(D${sb.nextRowNum()}<=1,"${passWord}","${failWord}"))`, t: 'str', v: !tor.active ? naWord : (tor.urVT <= 1 ? passWord : failWord), s: !tor.active ? S.BADGE_INFO : (tor.urVT <= 1 ? S.BADGE_PASS : S.BADGE_FAIL) }
+    );
+  } else {
+    const rTauTw = addStep(
+      L('Web St. Venant Torsional Shear Stress', '腹板聖維南扭轉剪應力'),
+      'τ_t,w',
+      '= (|T| × 10⁶ × t) / J_mm4',
+      { f: `IF(F${rJ}>0,(ABS(D${rT})*1000000*D${rTw})/F${rJ},0)`, v: tor.tauTw_MPa, s: S.NUM1 },
+      'N/mm²',
+      { f: `D${rPv}`, v: tor.pv_MPa, s: S.NUM1 },
+      { v: 'SCI P385', s: S.TEXT_C }
+    );
+    const rTauTf = addStep(
+      L('Flange St. Venant Torsional Shear Stress', '翼緣聖維南扭轉剪應力'),
+      'τ_t,f',
+      '= (|T| × 10⁶ × T) / J_mm4',
+      { f: `IF(F${rJ}>0,(ABS(D${rT})*1000000*D${rTf})/F${rJ},0)`, v: tor.tauTf_MPa, s: S.NUM1 },
+      'N/mm²',
+      { f: `D${rPv}`, v: tor.pv_MPa, s: S.NUM1 },
+      { v: 'SCI P385', s: S.TEXT_C }
+    );
+    const rVTWeb = addStep(
+      L('Web Shear + Torsion Interaction (Open)', '腹板剪扭組合 (開口)'),
+      'UR_VTw',
+      '= UR_Vy² + τ_t,w / p_v (EN 1993-1-1 Eq. 6.25)',
+      { f: `IF(ABS(D${rT})>0,D${rUrVy}^2+IF(D${rPv}>0,D${rTauTw}/D${rPv},0),0)`, v: tor.urVT_web, s: tor.active ? urStyle(S, tor.urVT_web) : S.NUM3 },
+      'UR',
+      { v: 1.0, s: S.NUM3 },
+      { f: `IF(ABS(D${rT})<=0,"${naWord}",IF(D${sb.nextRowNum()}<=1,"${passWord}","${failWord}"))`, t: 'str', v: !tor.active ? naWord : (tor.urVT_web <= 1 ? passWord : failWord), s: !tor.active ? S.BADGE_INFO : (tor.urVT_web <= 1 ? S.BADGE_PASS : S.BADGE_FAIL) }
+    );
+    const rVTFlg = addStep(
+      L('Flange Shear + Torsion Interaction (Open)', '翼緣剪扭組合 (開口)'),
+      'UR_VTf',
+      '= UR_Vx² + τ_t,f / p_v',
+      { f: `IF(ABS(D${rT})>0,D${rUrVx}^2+IF(D${rPv}>0,D${rTauTf}/D${rPv},0),0)`, v: tor.urVT_flange, s: tor.active ? urStyle(S, tor.urVT_flange) : S.NUM3 },
+      'UR',
+      { v: 1.0, s: S.NUM3 },
+      { f: `IF(ABS(D${rT})<=0,"${naWord}",IF(D${sb.nextRowNum()}<=1,"${passWord}","${failWord}"))`, t: 'str', v: !tor.active ? naWord : (tor.urVT_flange <= 1 ? passWord : failWord), s: !tor.active ? S.BADGE_INFO : (tor.urVT_flange <= 1 ? S.BADGE_PASS : S.BADGE_FAIL) }
+    );
+    rUrVT = addStep(
+      L('Governing Shear-Torsion Interaction', '控制剪扭組合應力比'),
+      'UR_VT',
+      '= MAX(UR_VTw, UR_VTf)',
+      { f: `MAX(D${rVTWeb},D${rVTFlg})`, v: tor.urVT, s: tor.active ? urStyle(S, tor.urVT) : S.NUM3 },
+      'UR',
+      { v: 1.0, s: S.NUM3 },
+      { f: `IF(ABS(D${rT})<=0,"${naWord}",IF(D${sb.nextRowNum()}<=1,"${passWord}","${failWord}"))`, t: 'str', v: !tor.active ? naWord : (tor.urVT <= 1 ? passWord : failWord), s: !tor.active ? S.BADGE_INFO : (tor.urVT <= 1 ? S.BADGE_PASS : S.BADGE_FAIL) }
+    );
+  }
+
+  const rUrTorsion = addStep(
+    L('Governing Torsion Check Utilization', '控制抗扭驗算應力比'),
+    'UR_T',
+    '= IF(|T| > 0, MAX(UR_T0, UR_VT), 0)',
+    { f: `IF(ABS(D${rT})>0,MAX(D${rUrTPure},D${rUrVT}),0)`, v: tor.ur, s: tor.active ? urStyle(S, tor.ur) : S.NUM3 },
+    'UR',
+    { v: 1.0, s: S.NUM3 },
+    { f: `IF(ABS(D${rT})<=0,"${naWord}",IF(D${sb.nextRowNum()}<=1,"${passWord}","${failWord}"))`, t: 'str', v: !tor.active ? naWord : (tor.pass ? passWord : failWord), s: !tor.active ? S.BADGE_INFO : (tor.pass ? S.BADGE_PASS : S.BADGE_FAIL) }
+  );
+
+  const rTwist = addStep(
+    L('Elastic Twist Angle (Reference)', '彈性扭轉角 (參考值)'),
+    'θ',
+    '= (|T|×10⁶ × L_mm) / (G × J_mm4) × (180/π)',
+    { f: `IF(AND(D${rG}>0,F${rJ}>0),((ABS(D${rT})*1000000*F${rL})/(D${rG}*F${rJ}))*(180/PI()),0)`, v: tor.twistDeg, s: S.NUM2 },
+    'deg',
+    { v: '—', s: S.TEXT_C },
+    { v: 'Reference', s: S.TEXT_C }
+  );
+  void rTwist;
+
+  if (tor.hasWarping) {
+    const rIw = addStep(
+      L('Warping Constant (Open Flanged Ref)', '扇性慣性矩 (翹曲常數)'),
+      'I_w',
+      '= [Iy_mm4 × (D − Tf)² / 4] / 10¹²',
+      { f: `(F${rIy}*(D${rD}-D${rTf})^2/4)/1000000000000`, v: tor.Iw_dm6, s: S.NUM3 },
+      'dm⁶',
+      { f: `D${sb.nextRowNum()}*1000000000000`, v: tor.Iw_dm6 * 1e12, s: S.NUM0 },
+      { v: 'mm⁶ (Iw_mm6)', s: S.TEXT_C }
+    );
+    const rAChar = addStep(
+      L('Torsional Bending Constant', '扭彎特徵長度'),
+      'a',
+      '= √((E × Iw_mm6) / (G × J_mm4))',
+      { f: `IF(AND(D${rG}>0,F${rJ}>0),SQRT((D${rE}*F${rIw})/(D${rG}*F${rJ})),0)`, v: tor.aChar_mm, s: S.NUM0 },
+      'mm',
+      { f: `IF(D${sb.nextRowNum()}>0,F${rL}/D${sb.nextRowNum()},0)`, v: tor.L_over_a, s: S.NUM2 },
+      { v: 'Ratio L / a', s: S.TEXT_C }
+    );
+    void rAChar;
+  }
+
+  // -------------------- STEP 9: SERVICEABILITY DEFLECTION (SLS) --------------------
   const sls = res.sls;
-  sb.addMergedBanner(`8. ${L('SERVICEABILITY DEFLECTION CHECK (SLS)', '正常使用撓度驗算 (SLS)')} — Section 5.2, Table 5.1`, S.CHK_HDR, 7, 20);
+  sb.addMergedBanner(`9. ${L('SERVICEABILITY DEFLECTION CHECK (SLS)', '正常使用撓度驗算 (SLS)')} — Section 5.2, Table 5.1`, S.CHK_HDR, 7, 20);
 
   let deltaFormula, deltaDesc;
   if (state.slsType === 'simple_pt') {
@@ -1750,6 +2004,7 @@ function buildCalcSheet(section, res, state, S) {
     { name: L('Lateral-Torsional Buckling', '側向扭轉屈曲 (LTB)'), sym: 'UR_LTB', clause: `Cl. 8.3.5 (${ltbTbl})`, ref: `D${rUrLtb}`, val: ltb.ur, exempt: ltb.exempt, pass: ltb.pass },
     { name: isComp ? L('Axial Compression Buckling', '軸壓整體穩定') : L('Axial Tension Capacity', '軸向抗拉承載力'), sym: isComp ? 'UR_Fc' : 'UR_Ft', clause: isComp ? 'Cl. 8.7 / Tbl. 8.8' : 'Cl. 8.6', ref: `D${rUrAxial}`, val: ax.ur, pass: ax.pass },
     { name: L('Combined Axial & Bending', '壓彎／拉彎組合效應'), sym: 'UR_comb', clause: isComp ? 'Cl. 8.9.1 & 8.9.2' : 'Cl. 8.8', ref: `D${rUrCombined}`, val: cb.ur, pass: cb.pass },
+    { name: L('Torsion & Shear-Torsion', '抗扭與剪扭組合'), sym: 'UR_T', clause: 'Cl. 8.2.4 / SCI P385', ref: `D${rUrTorsion}`, val: tor.ur, na: !tor.active, isTorsion: true, pass: tor.pass },
     { name: L('Serviceability Deflection (SLS)', '正常使用撓度 (SLS)'), sym: 'UR_SLS', clause: 'Sec. 5.2 / Tbl. 5.1', ref: `D${rUrSls}`, val: sls.ur, na: !sls.active, isSls: true, pass: sls.pass }
   ];
 
@@ -1759,6 +2014,13 @@ function buildCalcSheet(section, res, state, S) {
     let statusCell;
     if (item.exempt) {
       statusCell = { v: exemptWord, s: S.BADGE_INFO };
+    } else if (item.isTorsion) {
+      statusCell = {
+        f: `IF(ABS(D${rT})<=0,"${naWord}",IF(D${r}<=1,"${passWord}","${failWord}"))`,
+        t: 'str',
+        v: !tor.active ? naWord : (item.pass ? passWord : failWord),
+        s: !tor.active ? S.BADGE_INFO : (item.pass ? S.BADGE_PASS : S.BADGE_FAIL)
+      };
     } else if (item.isSls) {
       statusCell = {
         f: `IF(D${rSlsLoad}<=0,"${naWord}",IF(D${r}<=1,"${passWord}","${failWord}"))`,
@@ -1829,7 +2091,7 @@ function buildCalcSheet(section, res, state, S) {
   return {
     xml: sb.toXml('portrait', true),
     refs: {
-      rRef, rSecMeta, rGrade, rPy, rSecCls, rMass, rL, rF, rMx, rVy, rMcx, rMb, rTotal, rVerdict
+      rRef, rSecMeta, rGrade, rPy, rSecCls, rMass, rL, rF, rMx, rVy, rT, rMcx, rMb, rTc, rTotal, rVerdict
     }
   };
 }
@@ -1842,11 +2104,11 @@ function buildSummaryDataXml(sheet1Name, section, res, state, refs, S) {
   const failWord = L('FAIL', '不足');
   const sh1 = `'${sheet1Name.replace(/'/g, "''")}'`;
 
-  const sb = new SheetBuilder([24, 20, 10, 12, 12, 12, 10, 12, 12, 12, 13, 13, 12, 12]);
+  const sb = new SheetBuilder([24, 20, 10, 12, 12, 12, 10, 12, 12, 12, 12, 13, 13, 13, 12, 12]);
 
   sb.addMergedBanner(
     L('MEMBER SCHEDULE RECORD (LIVE-LINKED TO CALC SHEET)', '構件設計匯總記錄（實時聯動計算書公式）'),
-    S.TITLE, 14, 24
+    S.TITLE, 16, 24
   );
 
   sb.addRow([
@@ -1860,8 +2122,10 @@ function buildSummaryDataXml(sheet1Name, section, res, state, refs, S) {
     { v: 'F (kN)', s: S.TBL_HDR_R },
     { v: 'Mx (kNm)', s: S.TBL_HDR_R },
     { v: 'Vy (kN)', s: S.TBL_HDR_R },
+    { v: 'T (kNm)', s: S.TBL_HDR_R },
     { v: 'Mc,x (kNm)', s: S.TBL_HDR_R },
     { v: 'Mb (kNm)', s: S.TBL_HDR_R },
+    { v: 'Tc (kNm)', s: S.TBL_HDR_R },
     { v: 'Max UR', s: S.TBL_HDR_R },
     { v: L('Status', '結論'), s: S.TBL_HDR_C }
   ], 22);
@@ -1878,10 +2142,12 @@ function buildSummaryDataXml(sheet1Name, section, res, state, refs, S) {
     { f: `${sh1}!D${refs.rF}`, v: +state.F_kN || 0, s: S.NUM1 },
     { f: `${sh1}!D${refs.rMx}`, v: +state.Mx_kNm || 0, s: S.NUM1 },
     { f: `${sh1}!D${refs.rVy}`, v: +state.Vy_kN || 0, s: S.NUM1 },
+    { f: `${sh1}!D${refs.rT}`, v: +state.T_kNm || 0, s: S.NUM2 },
     { f: `${sh1}!D${refs.rMcx}`, v: res.moment.Mcx_kNm, s: S.NUM1 },
     { f: `${sh1}!D${refs.rMb}`, v: res.ltb.Mb_kNm, s: S.NUM1 },
+    { f: `${sh1}!D${refs.rTc}`, v: res.torsion.Tc_kNm, s: S.NUM2 },
     { f: `${sh1}!D${refs.rTotal}`, v: res.summary.maxUR, s: urStyle(S, res.summary.maxUR) },
-    { f: `IF(M${rData}<=1,"${passWord}","${failWord}")`, t: 'str', v: res.summary.pass ? passWord : failWord, s: res.summary.pass ? S.BADGE_PASS : S.BADGE_FAIL }
+    { f: `IF(O${rData}<=1,"${passWord}","${failWord}")`, t: 'str', v: res.summary.pass ? passWord : failWord, s: res.summary.pass ? S.BADGE_PASS : S.BADGE_FAIL }
   ], 22);
 
   return sb.toXml('landscape', false);

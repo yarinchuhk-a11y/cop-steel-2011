@@ -150,6 +150,7 @@ const state = {
   My_kNm: 0,
   Vy_kN: 160,
   Vx_kN: 0,
+  T_kNm: 0,
   L_m: 6.5,
   kx: 1.0,
   ky: 1.0,
@@ -245,6 +246,7 @@ function renderPresets() {
         My_kNm: p.My_kNm,
         Vy_kN: p.Vy_kN,
         Vx_kN: p.Vx_kN,
+        T_kNm: p.T_kNm || 0,
         L_m: p.L_m,
         kx: p.kx,
         ky: p.ky,
@@ -356,6 +358,7 @@ function syncInputsFromState() {
   $('inpMy').value = state.My_kNm;
   $('inpVy').value = state.Vy_kN;
   $('inpVx').value = state.Vx_kN;
+  $('inpT').value = state.T_kNm;
   $('inpL').value = state.L_m;
   $('inpKx').value = state.kx;
   $('inpKy').value = state.ky;
@@ -478,6 +481,7 @@ function bindEvents() {
     ['inpMy', 'My_kNm'],
     ['inpVy', 'Vy_kN'],
     ['inpVx', 'Vx_kN'],
+    ['inpT', 'T_kNm'],
     ['inpL', 'L_m'],
     ['inpKx', 'kx'],
     ['inpKy', 'ky'],
@@ -638,6 +642,7 @@ function renderDesignView(section, res) {
     renderCardLTB(res),
     renderCardAxial(res),
     renderCardCombined(res),
+    renderCardTorsion(res),
     renderCardDeflection(res)
   ].join('');
 }
@@ -864,13 +869,52 @@ function renderCardCombined(res) {
   `;
 }
 
+function renderCardTorsion(res) {
+  const tor = res.torsion;
+  return `
+    <div class="check-card ${tor.pass ? '' : 'fail-card'}">
+      <div class="check-top">
+        <div class="check-title-wrap">
+          <h3>8. ${t('chkTorsion')}</h3>
+          <div class="check-clause">Clause 8.2.4 / SCI P385 (${tor.isClosed ? 'Closed Section' : 'Open Section'})</div>
+        </div>
+        ${tor.active ? badgeHtml(tor.pass) : badgeHtml(true, 'N/A')}
+      </div>
+      ${tor.active ? `
+        ${urBarHtml(tor.ur)}
+        <table class="calc-table">
+          <tr><td>Shear Modulus G / Shear Yield pv = 0.6·py</td><td>${tor.G_MPa.toLocaleString()} / ${tor.pv_MPa} N/mm²</td></tr>
+          ${tor.isClosed ? `<tr><td>Enclosed Mean Area Ak / Torsional Modulus Wt</td><td>${tor.Ak_mm2.toLocaleString()} mm² / ${tor.Wt_cm3} cm³</td></tr>` : `<tr><td>Torsional Constant J / Modulus Wt = J/t_max</td><td>${res.section.J} cm⁴ / ${tor.Wt_cm3} cm³</td></tr>`}
+          <tr><td>Torsional Shear Stress τ_t = T / Wt</td><td>${tor.tauT_MPa} / ${tor.pv_MPa} N/mm²</td></tr>
+          <tr><td>Pure Torsion T / Tc (Tc = 0.6·py·Wt)</td><td>${state.T_kNm} / ${tor.Tc_kNm} kNm (UR = ${tor.urPure.toFixed(3)})</td></tr>
+          ${tor.isClosed ? `
+            <tr><td>Shear + Torsion (Vy/Pvy + T/Tc | Vx/Pvx + T/Tc)</td><td>${tor.urVT_web.toFixed(3)} / ${tor.urVT_flange.toFixed(3)} (UR = ${tor.urVT.toFixed(3)})</td></tr>
+          ` : `
+            <tr><td>Web Shear+Torsion ((Vy/Pvy)² + τ_t,w/pv)</td><td>τ_w=${tor.tauTw_MPa} MPa → UR = ${tor.urVT_web.toFixed(3)}</td></tr>
+            <tr><td>Flange Shear+Torsion ((Vx/Pvx)² + τ_t,f/pv)</td><td>τ_f=${tor.tauTf_MPa} MPa → UR = ${tor.urVT_flange.toFixed(3)}</td></tr>
+          `}
+          <tr><td>Elastic Twist Angle θ = T·L / (G·J)</td><td>${tor.twistDeg}° (Reference over L = ${state.L_m} m)</td></tr>
+          ${tor.hasWarping ? `<tr><td>Warping Iw / Char. Length a / Ratio L/a</td><td>${tor.Iw_dm6} dm⁶ / ${tor.aChar_mm} mm / L/a = ${tor.L_over_a}</td></tr>` : ''}
+        </table>
+        <div class="calc-note${!tor.isClosed ? ' warn' : ''}">${tor.wtFormulaNote}${!tor.isClosed ? ' — Open section: check warping normal stress σ_w per SCI P385 if ends are restrained or L/a is small.' : ''}</div>
+      ` : `
+        <table class="calc-table">
+          <tr><td>Torsional Modulus Wt (${tor.isClosed ? 'Closed' : 'Open'})</td><td>${tor.Wt_cm3} cm³</td></tr>
+          <tr><td>Pure Torsional Capacity Tc = 0.6·py·Wt</td><td>${tor.Tc_kNm} kNm</td></tr>
+        </table>
+        <div class="calc-note">Set Torsion Moment T &gt; 0 in the left panel to evaluate torsional capacity and shear-torsion interaction.</div>
+      `}
+    </div>
+  `;
+}
+
 function renderCardDeflection(res) {
   const sls = res.sls;
   return `
     <div class="check-card ${sls.pass ? '' : 'fail-card'}">
       <div class="check-top">
         <div class="check-title-wrap">
-          <h3>8. ${t('chkDeflection')}</h3>
+          <h3>9. ${t('chkDeflection')}</h3>
           <div class="check-clause">Section 5.2 — Table 5.1 (Limit L/${sls.limitDiv})</div>
         </div>
         ${sls.active ? badgeHtml(sls.pass) : badgeHtml(true, 'N/A')}

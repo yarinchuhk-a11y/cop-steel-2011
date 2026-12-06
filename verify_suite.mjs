@@ -245,6 +245,37 @@ for (const tc of excelCases) {
   assert(!raw.includes('NaN') && !raw.includes('undefined'), `XLSX contains zero NaN/undefined for ${tc.label}`);
 }
 
+// 11. Verify Torsion & Shear-Torsion Checks (Closed vs Open Sections)
+// Hand calc WBOX 500x500x25x25 (S355 -> py=345, pv=207 MPa):
+// Ak = (500-25)*(500-25) = 225,625 mm2; Wt = 2*225625*25 = 11,281,250 mm3 = 11,281.25 cm3
+// Tc = 207 * 11.28125 = 2,335.2 kNm
+const wboxTorRes = checkMemberCoP2011(wbox500, {
+  grade: 'S355', forming: 'HF', axialType: 'compression',
+  F_kN: 0, Mx_kNm: 0, My_kNm: 0, Vy_kN: 500, Vx_kN: 0, T_kNm: 1000,
+  L_m: 6.0, kx: 1.0, ky: 1.0, kLT: 1.0, mLT: 1.0, mx: 1.0, my: 1.0
+});
+assert(wboxTorRes.torsion.active === true && wboxTorRes.torsion.isClosed === true, 'WBOX torsion active & closed');
+approx(wboxTorRes.torsion.Ak_mm2, 225625, 0.2, 'WBOX 500x500x25x25 enclosed area Ak');
+approx(wboxTorRes.torsion.Tc_kNm, 2335.2, 0.5, 'WBOX 500x500x25x25 pure torsion capacity Tc');
+approx(wboxTorRes.torsion.urPure, 1000 / 2335.2, 1.0, 'WBOX pure torsion UR');
+approx(wboxTorRes.torsion.urVT, wboxTorRes.shear.urVy + wboxTorRes.torsion.urPure, 1.0, 'WBOX closed linear shear+torsion interaction');
+
+// Hand calc Open UKB 305x165x40 (S355, T=10.2 <= 16 -> py=355, pv=213 MPa):
+// J = 14.7 cm4 -> Wt = J_mm4 / tMax; Tc = 0.6*py*Wt / 1e6
+const ubTorRes = checkMemberCoP2011(ub305, {
+  grade: 'S355', forming: 'HF', axialType: 'compression',
+  F_kN: 0, Mx_kNm: 50, My_kNm: 0, Vy_kN: 80, Vx_kN: 0, T_kNm: 2.0,
+  L_m: 6.0, kx: 1.0, ky: 1.0, kLT: 0.5, mLT: 0.925, mx: 1.0, my: 1.0
+});
+assert(ubTorRes.torsion.active === true && ubTorRes.torsion.isClosed === false && ubTorRes.torsion.hasWarping === true, 'UKB torsion active, open, hasWarping');
+const expectedUbTc = (0.6 * 355 * (ub305.J * 1e4 / ub305.tMax)) / 1e6;
+approx(ubTorRes.torsion.Tc_kNm, expectedUbTc, 1.0, 'UKB 305x165x40 St. Venant Tc');
+assert(ubTorRes.torsion.aChar_mm > 500 && ubTorRes.torsion.L_over_a > 0, 'UKB warping characteristic length a & L/a computed');
+assert(ubTorRes.summary.governingCheck.includes('Torsion'), `Torsion governs when T=2 kNm on open UKB (got ${ubTorRes.summary.governingCheck})`);
+
+// Zero torsion -> N/A, does not affect governing check
+assert(wihRes.torsion.active === false && wihRes.torsion.ur === 0, 'Zero torsion is inactive (UR=0)');
+
 print(`\n=== VERIFICATION COMPLETE: ${passed} passed, ${failed} failed ===`);
 print(`Sample WIH 900x350x14x30 (S355): Class=${wihRes.classification.sectionClass}, Mcx=${wihRes.moment.Mcx_kNm}kNm, Mb=${wihRes.ltb.Mb_kNm}kNm, MaxUR=${wihRes.summary.maxUR} (${wihRes.summary.pass ? 'PASS' : 'FAIL'})`);
 print(`Sample WBOX 500x500x25x25 (S355): Class=${wboxRes.classification.sectionClass}, Pc=${wboxRes.axial.Pc_kN}kN, Mcx=${wboxRes.moment.Mcx_kNm}kNm, MaxUR=${wboxRes.summary.maxUR} (${wboxRes.summary.pass ? 'PASS' : 'FAIL'})`);
