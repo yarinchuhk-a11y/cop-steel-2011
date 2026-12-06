@@ -237,9 +237,11 @@ for (const tc of excelCases) {
   const { bytes, filename, sheetNames } = buildCalcSheetXlsx(tc.sec, r, tc.state);
   const isZip = bytes.length > 4000 && bytes[0] === 0x50 && bytes[1] === 0x4B && bytes[2] === 0x03 && bytes[3] === 0x04;
   const raw = decodeAscii(bytes);
+  const formulaTags = (raw.match(/<f>/g) || []).length;
   assert(isZip, `XLSX valid ZIP header & size for ${tc.label} (${bytes.length} bytes)`);
   assert(filename.endsWith('.xlsx') && !/[\\/:*?"<>|]/.test(filename), `XLSX safe filename for ${tc.label}: ${filename}`);
   assert(sheetNames.length === 2 && raw.includes('xl/worksheets/sheet1.xml') && raw.includes('xl/styles.xml'), `XLSX OOXML structure complete for ${tc.label}`);
+  assert(formulaTags >= 140, `XLSX full-formula coverage for ${tc.label} (${formulaTags} live formulas)`);
   assert(!raw.includes('NaN') && !raw.includes('undefined'), `XLSX contains zero NaN/undefined for ${tc.label}`);
 }
 

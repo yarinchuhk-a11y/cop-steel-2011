@@ -55,7 +55,7 @@ export function getDesignStrength(grade, thicknessMm) {
 
 // Perry-Robertson Strut Compressive Strength pc (N/mm2) — Appendix 8.4 / Table 8.8
 export function calcCompressiveStrength(lambda, py, curve) {
-  if (lambda <= 0.001) return { pc: py, pE: Infinity, lambda0: 0, eta: 0, alpha: ROBERTSON_ALPHA[curve] || 3.5 };
+  if (lambda <= 0.001) return { pc: py, pE: Infinity, phi: py, lambda0: 0, eta: 0, alpha: ROBERTSON_ALPHA[curve] || 3.5 };
   const alpha = ROBERTSON_ALPHA[curve] ?? 3.5;
   const lambda0 = 0.2 * Math.sqrt((PI * PI * E_STEEL) / py);
   const eta = Math.max(0, (alpha * (lambda - lambda0)) / 1000);
@@ -63,7 +63,7 @@ export function calcCompressiveStrength(lambda, py, curve) {
   const phi = 0.5 * (py + (eta + 1) * pE);
   const disc = Math.max(0, phi * phi - pE * py);
   const pc = Math.min(py, (pE * py) / (phi + Math.sqrt(disc)));
-  return { pc, pE, lambda0, eta, alpha };
+  return { pc, pE, phi, lambda0, eta, alpha };
 }
 
 // Perry-Robertson LTB Bending Strength pb (N/mm2) — Appendix 8.2 / Table 8.3a (Rolled) & Table 8.3b (Welded)
@@ -71,9 +71,11 @@ export function calcBendingStrengthLTB(lambdaLT, py, isWelded = false) {
   const alphaLT = 7.0;
   const lambdaL0 = 0.4 * Math.sqrt((PI * PI * E_STEEL) / py);
   if (lambdaLT <= lambdaL0) {
+    const pE = lambdaLT > 0 ? (PI * PI * E_STEEL) / (lambdaLT * lambdaLT) : Infinity;
     return {
       pb: py,
-      pE: lambdaLT > 0 ? (PI * PI * E_STEEL) / (lambdaLT * lambdaLT) : Infinity,
+      pE,
+      phiLT: Number.isFinite(pE) ? 0.5 * (py + pE) : py,
       lambdaL0,
       etaLT: 0,
       alphaLT,
@@ -100,6 +102,7 @@ export function calcBendingStrengthLTB(lambdaLT, py, isWelded = false) {
   return {
     pb,
     pE,
+    phiLT,
     lambdaL0,
     etaLT,
     alphaLT,
@@ -163,23 +166,29 @@ export function classifySection(section, py, Fc_kN, Mx_kNm, My_kNm, forming = 'H
   let maxOverSlender = 1.0; // >1.0 if Class 4
   let isCHSSlender = false;
   let tableRef = 'Table 7.1';
+  let r1Web = 0;
 
-  const evalClass = (ratio, lim1, lim2, lim3, label) => {
+  const evalClass = (ratio, lim1, lim2, lim3, label, numVal = null, denVal = null) => {
     let cls = 1;
+    let overRatio = 1.0;
     if (ratio <= lim1) cls = 1;
     else if (ratio <= lim2) cls = 2;
     else if (ratio <= lim3) cls = 3;
     else {
       cls = 4;
-      maxOverSlender = Math.max(maxOverSlender, ratio / lim3);
+      overRatio = ratio / lim3;
+      maxOverSlender = Math.max(maxOverSlender, overRatio);
     }
     maxClass = Math.max(maxClass, cls);
     elements.push({
       label,
+      numVal,
+      denVal,
       ratio: +ratio.toFixed(2),
       lim1: +lim1.toFixed(1),
       lim2: +lim2.toFixed(1),
       lim3: +lim3.toFixed(1),
+      overRatio: +overRatio.toFixed(3),
       cls
     });
   };
@@ -188,37 +197,39 @@ export function classifySection(section, py, Fc_kN, Mx_kNm, My_kNm, forming = 'H
     tableRef = 'Table 7.1';
     const b = fam === 'PFC' ? section.B : section.B / 2;
     const flangeRatio = b / section.T;
-    evalClass(flangeRatio, 9 * eps, 10 * eps, 15 * eps, fam === 'PFC' ? 'Flange outstand (B/T)' : 'Flange outstand (b/T)');
+    evalClass(flangeRatio, 9 * eps, 10 * eps, 15 * eps, fam === 'PFC' ? 'Flange outstand (B/T)' : 'Flange outstand (b/T)', b, section.T);
 
     const d = section.d;
     const webRatio = d / section.t;
     const r1 = hasComp ? Math.min(1.0, (Fc_kN * 1000) / (d * section.t * py)) : 0;
+    r1Web = r1;
 
     if (pureComp) {
-      evalClass(webRatio, 40 * eps, 40 * eps, 40 * eps, 'Web under uniform compression (d/t)');
+      evalClass(webRatio, 40 * eps, 40 * eps, 40 * eps, 'Web under uniform compression (d/t)', d, section.t);
     } else {
       const lim1 = Math.max(40 * eps, (80 * eps) / (1 + r1));
       const lim2 = Math.max(40 * eps, (100 * eps) / (1 + r1));
       const lim3 = Math.max(40 * eps, (120 * eps) / (1 + 2 * r2));
-      evalClass(webRatio, lim1, lim2, lim3, 'Web under bending/compression (d/t)');
+      evalClass(webRatio, lim1, lim2, lim3, 'Web under bending/compression (d/t)', d, section.t);
     }
   } else if (fam === 'WIH') {
     tableRef = 'Table 7.1 (Welded)';
     // Welded outstand flange limits: 8*eps, 9*eps, 13*eps with b = (B - tw)/2
     const b = section.b_outstand || (section.B - section.t) / 2;
     const flangeRatio = b / section.T;
-    evalClass(flangeRatio, 8 * eps, 9 * eps, 13 * eps, 'Welded flange outstand ((B-tw)/2Tf)');
+    evalClass(flangeRatio, 8 * eps, 9 * eps, 13 * eps, 'Welded flange outstand ((B-tw)/2Tf)', b, section.T);
 
     const d = section.d;
     const webRatio = d / section.t;
     const r1 = hasComp ? Math.min(1.0, (Fc_kN * 1000) / (d * section.t * py)) : 0;
+    r1Web = r1;
     if (pureComp) {
-      evalClass(webRatio, 40 * eps, 40 * eps, 40 * eps, 'Welded web uniform compression (d/tw)');
+      evalClass(webRatio, 40 * eps, 40 * eps, 40 * eps, 'Welded web uniform compression (d/tw)', d, section.t);
     } else {
       const lim1 = Math.max(40 * eps, (80 * eps) / (1 + r1));
       const lim2 = Math.max(40 * eps, (100 * eps) / (1 + r1));
       const lim3 = Math.max(40 * eps, (120 * eps) / (1 + 2 * r2));
-      evalClass(webRatio, lim1, lim2, lim3, 'Welded web bending/compression (d/tw)');
+      evalClass(webRatio, lim1, lim2, lim3, 'Welded web bending/compression (d/tw)', d, section.t);
     }
   } else if (fam === 'WBOX') {
     tableRef = 'Table 7.1 (Welded Box)';
@@ -228,16 +239,17 @@ export function classifySection(section, py, Fc_kN, Mx_kNm, My_kNm, forming = 'H
     const flRatio = bFlat / section.T;
     const wbRatio = dFlat / section.t;
 
-    evalClass(flRatio, 28 * eps, 32 * eps, 40 * eps, 'Welded box internal flange ((B-2tw)/Tf)');
+    evalClass(flRatio, 28 * eps, 32 * eps, 40 * eps, 'Welded box internal flange ((B-2tw)/Tf)', bFlat, section.T);
 
     const r1 = hasComp ? Math.min(1.0, (Fc_kN * 1000) / (2 * dFlat * section.t * py)) : 0;
+    r1Web = r1;
     if (pureComp) {
-      evalClass(wbRatio, 28 * eps, 32 * eps, 40 * eps, 'Welded box web compression ((D-2Tf)/tw)');
+      evalClass(wbRatio, 28 * eps, 32 * eps, 40 * eps, 'Welded box web compression ((D-2Tf)/tw)', dFlat, section.t);
     } else {
       const lim1 = Math.max(40 * eps, (80 * eps) / (1 + r1));
       const lim2 = Math.max(40 * eps, (100 * eps) / (1 + r1));
       const lim3 = Math.max(40 * eps, (120 * eps) / (1 + 2 * r2));
-      evalClass(wbRatio, lim1, lim2, lim3, 'Welded box web bending/comp ((D-2Tf)/tw)');
+      evalClass(wbRatio, lim1, lim2, lim3, 'Welded box web bending/comp ((D-2Tf)/tw)', dFlat, section.t);
     }
   } else if (fam === 'SHS' || fam === 'RHS') {
     tableRef = 'Table 7.2';
@@ -251,16 +263,17 @@ export function classifySection(section, py, Fc_kN, Mx_kNm, My_kNm, forming = 'H
     const fl1 = (isCF ? 26 : 28) * eps;
     const fl2 = (isCF ? 28 : 32) * eps;
     const fl3 = (isCF ? 35 : 40) * eps;
-    evalClass(flRatio, fl1, fl2, fl3, `Flange flat width (b/t, ${forming})`);
+    evalClass(flRatio, fl1, fl2, fl3, `Flange flat width (b/t, ${forming})`, bFlat, section.t);
 
     const r1 = hasComp ? Math.min(1.0, (Fc_kN * 1000) / (2 * dFlat * section.t * py)) : 0;
+    r1Web = r1;
     if (pureComp) {
-      evalClass(wbRatio, fl1, fl2, fl3, `Web flat depth (d/t, ${forming})`);
+      evalClass(wbRatio, fl1, fl2, fl3, `Web flat depth (d/t, ${forming})`, dFlat, section.t);
     } else {
       const wb1 = Math.max((isCF ? 35 : 38) * eps, ((isCF ? 56 : 64) * eps) / (1 + 0.6 * r1));
       const wb2 = Math.max((isCF ? 35 : 38) * eps, ((isCF ? 70 : 80) * eps) / (1 + r1));
       const wb3 = Math.max((isCF ? 35 : 40) * eps, ((isCF ? 105 : 120) * eps) / (1 + 2 * r2));
-      evalClass(wbRatio, wb1, wb2, wb3, `Web flat depth (d/t, ${forming})`);
+      evalClass(wbRatio, wb1, wb2, wb3, `Web flat depth (d/t, ${forming})`, dFlat, section.t);
     }
   } else if (fam === 'CHS') {
     tableRef = 'Table 7.2';
@@ -270,19 +283,19 @@ export function classifySection(section, py, Fc_kN, Mx_kNm, My_kNm, forming = 'H
     const lim2 = 70 * eps2;
     const lim3 = pureComp ? 80 * eps2 : (140 * eps2) / (1 + 0.75 * r2);
     if (dtRatio > lim3) isCHSSlender = true;
-    evalClass(dtRatio, lim1, lim2, lim3, 'Circular wall slenderness (D/t)');
+    evalClass(dtRatio, lim1, lim2, lim3, 'Circular wall slenderness (D/t)', section.D, section.t);
   } else if (fam === 'EA' || fam === 'UA') {
     tableRef = 'Table 7.1';
     const bRatio = section.B / section.t;
     const dRatio = section.D / section.t;
     const sumRatio = (section.B + section.D) / section.t;
-    evalClass(dRatio, 9 * eps, 10 * eps, 15 * eps, 'Longer leg (D/t)');
+    evalClass(dRatio, 9 * eps, 10 * eps, 15 * eps, 'Longer leg (D/t)', section.D, section.t);
     if (section.B !== section.D) {
-      evalClass(bRatio, 9 * eps, 10 * eps, 15 * eps, 'Shorter leg (B/t)');
+      evalClass(bRatio, 9 * eps, 10 * eps, 15 * eps, 'Shorter leg (B/t)', section.B, section.t);
     }
     // Additional Table 7.1 criterion for angles in compression: (b+d)/t <= 24*eps
     if (hasComp) {
-      evalClass(sumRatio, 18 * eps, 20 * eps, 24 * eps, 'Combined legs ((D+B)/t)');
+      evalClass(sumRatio, 18 * eps, 20 * eps, 24 * eps, 'Combined legs ((D+B)/t)', section.B + section.D, section.t);
     }
   }
 
@@ -298,7 +311,12 @@ export function classifySection(section, py, Fc_kN, Mx_kNm, My_kNm, forming = 'H
   return {
     sectionClass: maxClass,
     eps: +eps.toFixed(3),
+    r1: +r1Web.toFixed(3),
     r2: +r2.toFixed(3),
+    pureComp,
+    hasComp,
+    isCHSSlender,
+    maxOverSlender: +maxOverSlender.toFixed(3),
     tableRef,
     elements,
     slenderFactor: +slenderFactor.toFixed(3),
@@ -390,7 +408,8 @@ export function checkMemberCoP2011(section, inputs) {
     avNote = 'Av,y = t·D, Av,x = t·B (angle legs)';
   }
 
-  let Pvy_kN = (0.6 * py * Avy_mm2) / 1000;
+  const Pvy0_kN = (0.6 * py * Avy_mm2) / 1000;
+  let Pvy_kN = Pvy0_kN;
   const Pvx_kN = (0.6 * py * Avx_mm2) / 1000;
 
   // Web shear buckling check (Clause 8.4.4.2 / 8.4.6): 62*eps for welded vs 70*eps for rolled
@@ -398,10 +417,11 @@ export function checkMemberCoP2011(section, inputs) {
   const shearBucklingCoeff = isWelded ? 62 : 70;
   const shearBucklingLimit = shearBucklingCoeff * eps;
   const needsShearBuckling = (section.family !== 'CHS') && (dtWeb > shearBucklingLimit);
+  let qwFactor = 1.0;
   if (needsShearBuckling) {
     // Simplified Clause 8.4.6 reduction when d/t > 62*eps (welded) or 70*eps (rolled)
-    const qwFactor = Math.min(1.0, Math.pow(shearBucklingLimit / dtWeb, 1.5));
-    Pvy_kN = Pvy_kN * qwFactor;
+    qwFactor = Math.min(1.0, Math.pow(shearBucklingLimit / dtWeb, 1.5));
+    Pvy_kN = Pvy0_kN * qwFactor;
   }
 
   const urVy = Pvy_kN > 0 ? Vy / Pvy_kN : 0;
@@ -413,22 +433,23 @@ export function checkMemberCoP2011(section, inputs) {
   // 4. Moment Capacity (Clause 8.2.2)
   let Mcx_kNm, Mcy_kNm;
   let momentFormulaNote = '';
+  let rho1y = 0, rho1x = 0;
+  const Sv_mm3 = (section.family === 'SHS' || section.family === 'RHS' || section.family === 'WBOX')
+    ? (2 * section.t * section.d * section.d) / 4
+    : (section.t * section.d * section.d) / 4;
+  let Sx_eff = Sx_mm3;
+  let Sy_eff = Sy_mm3;
   if (cls <= 2) {
     // Low shear: Mc = py * S <= 1.2 * py * Z (Clause 8.2.2.1)
-    let Sx_eff = Sx_mm3;
-    let Sy_eff = Sy_mm3;
     if (highShearY && urVy <= 1.0) {
-      const rho1 = Math.max(0, 2.5 * (Vy / Pvy_kN) - 1.5);
-      const Sv = (section.family === 'SHS' || section.family === 'RHS' || section.family === 'WBOX')
-        ? (2 * section.t * section.d * section.d) / 4
-        : (section.t * section.d * section.d) / 4;
-      Sx_eff = Math.max(0, Sx_mm3 - rho1 * Sv);
-      momentFormulaNote = `High shear (Vy > 0.6·Pv): reduced Sx using ρ₁ = ${rho1.toFixed(2)}`;
+      rho1y = Math.max(0, 2.5 * (Vy / Pvy_kN) - 1.5);
+      Sx_eff = Math.max(0, Sx_mm3 - rho1y * Sv_mm3);
+      momentFormulaNote = `High shear (Vy > 0.6·Pv): reduced Sx using ρ₁ = ${rho1y.toFixed(2)}`;
     } else {
       momentFormulaNote = 'Class 1/2 Low Shear: Mc = min(py·S, 1.2·py·Z)';
     }
     if (highShearX && urVx <= 1.0) {
-      const rho1x = Math.max(0, 2.5 * (Vx / Pvx_kN) - 1.5);
+      rho1x = Math.max(0, 2.5 * (Vx / Pvx_kN) - 1.5);
       Sy_eff = Math.max(0, Sy_mm3 * (1 - 0.5 * rho1x));
     }
     Mcx_kNm = Math.min(py * Sx_eff, 1.2 * py * Zx_mm3) / 1e6;
@@ -443,6 +464,11 @@ export function checkMemberCoP2011(section, inputs) {
     momentFormulaNote = `Class 4 (Slender): Mc = pyr·Z (pyr = ${pyEff.toFixed(1)} MPa)`;
   }
 
+  const Mcx_plastic_kNm = (py * Sx_eff) / 1e6;
+  const Mcx_elasticCap_kNm = (1.2 * py * Zx_mm3) / 1e6;
+  const Mcy_plastic_kNm = (py * Sy_eff) / 1e6;
+  const Mcy_elasticCap_kNm = (1.2 * py * Zy_mm3) / 1e6;
+
   const urMx = Mcx_kNm > 0 ? Mx / Mcx_kNm : 0;
   const urMy = Mcy_kNm > 0 ? My / Mcy_kNm : 0;
   const urMoment = Math.max(urMx, urMy);
@@ -454,15 +480,15 @@ export function checkMemberCoP2011(section, inputs) {
 
   let ltbExempt = false;
   let ltbExemptReason = '';
+  let rhsAspect = section.D / section.B;
+  let rhsLimit = (2400 / Math.max(1.0, rhsAspect)) * (275 / py);
   if (section.family === 'CHS' || section.family === 'SHS') {
     ltbExempt = true;
     ltbExemptReason = `${section.family} closed symmetrical hollow section — immune to LTB (Clause 8.3.5.3)`;
   } else if (section.family === 'RHS' || section.family === 'WBOX') {
-    const aspect = section.D / section.B;
-    const rhsLimit = (2400 / Math.max(1.0, aspect)) * (275 / py);
-    if (aspect <= 1.05 || lambda_y_LT <= rhsLimit) {
+    if (rhsAspect <= 1.05 || lambda_y_LT <= rhsLimit) {
       ltbExempt = true;
-      ltbExemptReason = `${section.family} closed box: λ = ${lambda_y_LT.toFixed(1)} ≤ limiting ${rhsLimit.toFixed(0)} (D/B = ${aspect.toFixed(2)}) — LTB exempt`;
+      ltbExemptReason = `${section.family} closed box: λ = ${lambda_y_LT.toFixed(1)} ≤ limiting ${rhsLimit.toFixed(0)} (D/B = ${rhsAspect.toFixed(2)}) — LTB exempt`;
     }
   } else if (kLT <= 0.001) {
     ltbExempt = true;
@@ -477,12 +503,24 @@ export function checkMemberCoP2011(section, inputs) {
       tableRef: isWelded ? 'Table 8.3b (Welded)' : 'Table 8.3a (Rolled)',
       reason: ltbExemptReason,
       LE_mm: LE_LT,
+      rLT_mm: +rLT.toFixed(1),
+      rhsAspect: +rhsAspect.toFixed(2),
+      rhsLimit: +rhsLimit.toFixed(1),
       lambda: +lambda_y_LT.toFixed(1),
+      u: section.u || 0.9,
+      x: section.x || 20,
       v: 1.0,
       betaW: 1.0,
       lambdaLT: 0,
-      pb: pyEff,
+      lambdaL0: 0,
+      alphaLT: 7.0,
+      etaLT: 0,
+      pE: 0,
+      phiLT: 0,
+      pb: +pyEff.toFixed(1),
+      Mb_raw_kNm: +Mcx_kNm.toFixed(1),
       Mb_kNm: +Mcx_kNm.toFixed(1),
+      mLT,
       ur: 0,
       pass: true
     };
@@ -503,15 +541,21 @@ export function checkMemberCoP2011(section, inputs) {
       isWelded,
       tableRef: pbCalc.tableRef,
       LE_mm: LE_LT,
+      rLT_mm: +rLT.toFixed(1),
+      rhsAspect: +rhsAspect.toFixed(2),
+      rhsLimit: +rhsLimit.toFixed(1),
       lambda: +lambda_y_LT.toFixed(1),
       u, x,
       v: +v.toFixed(3),
       betaW: +betaW.toFixed(3),
       lambdaLT: +lambdaLT.toFixed(1),
       lambdaL0: +pbCalc.lambdaL0.toFixed(1),
+      alphaLT: pbCalc.alphaLT,
       etaLT: +pbCalc.etaLT.toFixed(3),
-      pE: +(pbCalc.pE).toFixed(1),
+      pE: Number.isFinite(pbCalc.pE) ? +pbCalc.pE.toFixed(1) : 0,
+      phiLT: Number.isFinite(pbCalc.phiLT) ? +pbCalc.phiLT.toFixed(1) : 0,
       pb: +pbCalc.pb.toFixed(1),
+      Mb_raw_kNm: +Mb_raw.toFixed(1),
       Mb_kNm: +Mb_kNm.toFixed(1),
       mLT,
       ur: +urLTB.toFixed(3),
@@ -549,11 +593,22 @@ export function checkMemberCoP2011(section, inputs) {
     curves,
     weldedReduction,
     pyComp: +pyComp.toFixed(1),
+    lambda0: +(0.2 * Math.sqrt((PI * PI * E_STEEL) / pyComp)).toFixed(2),
     LEx_mm: LEx,
     LEy_mm: LEy,
+    rx_mm: +rx_mm.toFixed(1),
+    ryEff_mm: +(isAngle ? rv_mm : ry_mm).toFixed(1),
     lambdaX: +lambdaX.toFixed(1),
     lambdaY: +(isAngle ? lambdaV : lambdaY).toFixed(1),
     isAngleMinorV: isAngle,
+    alphaX: pcxCalc.alpha,
+    alphaY: pcyCalc.alpha,
+    etaX: +pcxCalc.eta.toFixed(3),
+    etaY: +pcyCalc.eta.toFixed(3),
+    pEx: Number.isFinite(pcxCalc.pE) ? +pcxCalc.pE.toFixed(1) : 0,
+    pEy: Number.isFinite(pcyCalc.pE) ? +pcyCalc.pE.toFixed(1) : 0,
+    phiX: Number.isFinite(pcxCalc.phi) ? +pcxCalc.phi.toFixed(1) : 0,
+    phiY: Number.isFinite(pcyCalc.phi) ? +pcyCalc.phi.toFixed(1) : 0,
     pcx: +pcxCalc.pc.toFixed(1),
     pcy: +pcyCalc.pc.toFixed(1),
     Pcx_kN: +Pcx_kN.toFixed(1),
@@ -568,24 +623,40 @@ export function checkMemberCoP2011(section, inputs) {
 
   // 7. Combined Axial & Biaxial Bending (Section 8.8 & 8.9)
   const AgPy_kN = (A_mm2 * pyEff) / 1000;
-  const urCrossSection = (F_kN / AgPy_kN) + (Mcx_kNm > 0 ? Mx / Mcx_kNm : 0) + (Mcy_kNm > 0 ? My / Mcy_kNm : 0);
+  const termF_AgPy = AgPy_kN > 0 ? F_kN / AgPy_kN : 0;
+  const termMx_Mcx = Mcx_kNm > 0 ? Mx / Mcx_kNm : 0;
+  const termMy_Mcy = Mcy_kNm > 0 ? My / Mcy_kNm : 0;
+  const urCrossSection = termF_AgPy + termMx_Mcx + termMy_Mcy;
 
   let urBuckMajor = 0, urBuckMinor = 0, urBuckLTB = 0;
+  let termFc_Pcx = 0, termFc_Pcy = 0, termMxFac_Mcx = 0, termMyFac_Mcy = 0, termMltMx_Mb = 0;
   if (axialType === 'compression') {
-    urBuckMajor = (Pcx_kN > 0 ? Fc_kN / Pcx_kN : 0) + (Mcx_kNm > 0 ? (mx * Mx) / Mcx_kNm : 0) + (Mcy_kNm > 0 ? (my * My) / Mcy_kNm : 0);
-    urBuckMinor = (Pcy_kN > 0 ? Fc_kN / Pcy_kN : 0) + (Mcx_kNm > 0 ? (mx * Mx) / Mcx_kNm : 0) + (Mcy_kNm > 0 ? (my * My) / Mcy_kNm : 0);
-    urBuckLTB = (Pcy_kN > 0 ? Fc_kN / Pcy_kN : 0)
-      + (ltbResult.Mb_kNm > 0 ? (mLT * Mx) / ltbResult.Mb_kNm : 0)
-      + (Mcy_kNm > 0 ? (my * My) / Mcy_kNm : 0);
+    termFc_Pcx = Pcx_kN > 0 ? Fc_kN / Pcx_kN : 0;
+    termFc_Pcy = Pcy_kN > 0 ? Fc_kN / Pcy_kN : 0;
+    termMxFac_Mcx = Mcx_kNm > 0 ? (mx * Mx) / Mcx_kNm : 0;
+    termMyFac_Mcy = Mcy_kNm > 0 ? (my * My) / Mcy_kNm : 0;
+    termMltMx_Mb = ltbResult.Mb_kNm > 0 ? (mLT * Mx) / ltbResult.Mb_kNm : 0;
+    urBuckMajor = termFc_Pcx + termMxFac_Mcx + termMyFac_Mcy;
+    urBuckMinor = termFc_Pcy + termMxFac_Mcx + termMyFac_Mcy;
+    urBuckLTB = termFc_Pcy + termMltMx_Mb + termMyFac_Mcy;
   } else {
     // Tension + Bending (Clause 8.8)
-    urBuckMajor = (Pt_kN > 0 ? Ft_kN / Pt_kN : 0) + (Mcx_kNm > 0 ? Mx / Mcx_kNm : 0) + (Mcy_kNm > 0 ? My / Mcy_kNm : 0);
+    urBuckMajor = (Pt_kN > 0 ? Ft_kN / Pt_kN : 0) + termMx_Mcx + termMy_Mcy;
     urBuckMinor = urBuckMajor;
     urBuckLTB = ltbResult.exempt ? 0 : ltbResult.ur;
   }
 
   const urCombined = Math.max(urCrossSection, urBuckMajor, urBuckMinor, urBuckLTB);
   const combinedResult = {
+    AgPy_kN: +AgPy_kN.toFixed(1),
+    termF_AgPy: +termF_AgPy.toFixed(3),
+    termMx_Mcx: +termMx_Mcx.toFixed(3),
+    termMy_Mcy: +termMy_Mcy.toFixed(3),
+    termFc_Pcx: +termFc_Pcx.toFixed(3),
+    termFc_Pcy: +termFc_Pcy.toFixed(3),
+    termMxFac_Mcx: +termMxFac_Mcx.toFixed(3),
+    termMyFac_Mcy: +termMyFac_Mcy.toFixed(3),
+    termMltMx_Mb: +termMltMx_Mb.toFixed(3),
     urCrossSection: +urCrossSection.toFixed(3),
     urBuckMajor: +urBuckMajor.toFixed(3),
     urBuckMinor: +urBuckMinor.toFixed(3),
@@ -665,6 +736,8 @@ export function checkMemberCoP2011(section, inputs) {
       Avy_mm2: +Avy_mm2.toFixed(0),
       Avx_mm2: +Avx_mm2.toFixed(0),
       avNote,
+      Pvy0_kN: +Pvy0_kN.toFixed(1),
+      qwFactor: +qwFactor.toFixed(3),
       Pvy_kN: +Pvy_kN.toFixed(1),
       Pvx_kN: +Pvx_kN.toFixed(1),
       urVy: +urVy.toFixed(3),
@@ -679,6 +752,15 @@ export function checkMemberCoP2011(section, inputs) {
       pass: urShear <= 1.0
     },
     moment: {
+      rho1y: +rho1y.toFixed(3),
+      rho1x: +rho1x.toFixed(3),
+      Sv_cm3: +(Sv_mm3 / 1e3).toFixed(1),
+      Sx_eff_cm3: +(Sx_eff / 1e3).toFixed(1),
+      Sy_eff_cm3: +(Sy_eff / 1e3).toFixed(1),
+      Mcx_plastic_kNm: +Mcx_plastic_kNm.toFixed(1),
+      Mcx_elasticCap_kNm: +Mcx_elasticCap_kNm.toFixed(1),
+      Mcy_plastic_kNm: +Mcy_plastic_kNm.toFixed(1),
+      Mcy_elasticCap_kNm: +Mcy_elasticCap_kNm.toFixed(1),
       Mcx_kNm: +Mcx_kNm.toFixed(1),
       Mcy_kNm: +Mcy_kNm.toFixed(1),
       urMx: +urMx.toFixed(3),

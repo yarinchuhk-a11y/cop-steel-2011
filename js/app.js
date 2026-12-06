@@ -686,7 +686,7 @@ function renderCardClassification(res) {
   const c = res.classification;
   const rows = c.elements.map(el => `
     <tr>
-      <td>${el.label}</td>
+      <td>${el.label}${el.numVal != null && el.denVal != null ? ` (${el.numVal.toFixed(1)}/${el.denVal.toFixed(1)})` : ''}</td>
       <td>${el.ratio} ≤ [${el.lim1} / ${el.lim2} / ${el.lim3}] → <strong>Cl.${el.cls}</strong></td>
     </tr>
   `).join('');
@@ -695,13 +695,16 @@ function renderCardClassification(res) {
       <div class="check-top">
         <div class="check-title-wrap">
           <h3>2. ${t('chkClassification')}</h3>
-          <div class="check-clause">Section 7 — ${c.tableRef} (r₂ = ${c.r2})</div>
+          <div class="check-clause">Section 7 — ${c.tableRef} (r₁ = ${c.r1}, r₂ = ${c.r2})</div>
         </div>
         <span class="badge ${c.sectionClass <= 3 ? 'badge-pass' : 'badge-warn'}">Class ${c.sectionClass}</span>
       </div>
-      <table class="calc-table">${rows}</table>
+      <table class="calc-table">
+        <tr><td>Stress Ratios r₁ (web) / r₂ (section) (Cl. 7.3)</td><td>${c.r1} / ${c.r2}</td></tr>
+        ${rows}
+      </table>
       ${c.sectionClass === 4
-        ? `<div class="calc-note warn">Class 4 Slender Section: Effective reduced design strength factor = ${c.slenderFactor} (pyr = ${c.pyr} MPa) applied per Clause 7.6.2.</div>`
+        ? `<div class="calc-note warn">Class 4 Slender Section: Over-slender ratio = ${c.maxOverSlender}, reduction factor = ${c.slenderFactor} → pyr = ${c.pyr} MPa (Clause 7.6.2).</div>`
         : `<div class="calc-note">Overall Classification: <strong>${formatClassLabel(c.sectionClass)}</strong> (Limits shown as [Class 1 / Class 2 / Class 3]).</div>`
       }
     </div>
@@ -722,9 +725,11 @@ function renderCardShear(res) {
       ${urBarHtml(sh.ur)}
       <table class="calc-table">
         <tr><td>Shear Area Av,y / Av,x</td><td>${sh.Avy_mm2} / ${sh.Avx_mm2} mm²</td></tr>
-        <tr><td>Major Shear Pv,y = 0.6·py·Av,y</td><td>${state.Vy_kN} / ${sh.Pvy_kN} kN (${sh.urVy.toFixed(3)})</td></tr>
-        <tr><td>Minor Shear Pv,x = 0.6·py·Av,x</td><td>${state.Vx_kN} / ${sh.Pvx_kN} kN (${sh.urVx.toFixed(3)})</td></tr>
+        <tr><td>Plastic Shear Pv,y0 = 0.6·py·Av,y</td><td>${sh.Pvy0_kN} kN (qw = ${sh.qwFactor})</td></tr>
         <tr><td>Web Shear Buckling (d/t vs ${sh.shearBucklingCoeff}ε)</td><td>${sh.dtWeb} vs ${sh.shearBucklingLimit} (${sh.needsShearBuckling ? 'Reduced' : 'OK'})</td></tr>
+        <tr><td>Major Shear Vy / Pv,y</td><td>${state.Vy_kN} / ${sh.Pvy_kN} kN (UR = ${sh.urVy.toFixed(3)})</td></tr>
+        <tr><td>Minor Shear Vx / Pv,x (0.6·py·Av,x)</td><td>${state.Vx_kN} / ${sh.Pvx_kN} kN (UR = ${sh.urVx.toFixed(3)})</td></tr>
+        <tr><td>High Shear Threshold 0.6·Pv,y</td><td>${(0.6 * sh.Pvy_kN).toFixed(1)} kN (${sh.highShearY ? 'HIGH SHEAR' : 'Low Shear'})</td></tr>
       </table>
       ${sh.highShearY ? `<div class="calc-note warn">High Shear (Vy > 0.6·Pv,y): Moment capacity Mc,x reduced per Clause 8.2.2.2.</div>` : `<div class="calc-note">${sh.avNote}</div>`}
     </div>
@@ -733,19 +738,28 @@ function renderCardShear(res) {
 
 function renderCardMoment(res) {
   const mo = res.moment;
+  const cls = res.classification.sectionClass;
   return `
     <div class="check-card ${mo.pass ? '' : 'fail-card'}">
       <div class="check-top">
         <div class="check-title-wrap">
           <h3>4. ${t('chkMoment')}</h3>
-          <div class="check-clause">Clause 8.2.2 (Class ${res.classification.sectionClass})</div>
+          <div class="check-clause">Clause 8.2.2 (Class ${cls})</div>
         </div>
         ${badgeHtml(mo.pass)}
       </div>
       ${urBarHtml(mo.ur)}
       <table class="calc-table">
-        <tr><td>Major Axis Mx / Mc,x</td><td>${state.Mx_kNm} / ${mo.Mcx_kNm} kNm (${mo.urMx.toFixed(3)})</td></tr>
-        <tr><td>Minor Axis My / Mc,y</td><td>${state.My_kNm} / ${mo.Mcy_kNm} kNm (${mo.urMy.toFixed(3)})</td></tr>
+        ${cls <= 2 ? `
+          <tr><td>High Shear Factor ρ₁,y / Web Sv</td><td>${mo.rho1y} / ${mo.Sv_cm3} cm³</td></tr>
+          <tr><td>Effective Modulus Sx,eff / Sy,eff</td><td>${mo.Sx_eff_cm3} / ${mo.Sy_eff_cm3} cm³</td></tr>
+          <tr><td>Major Cap min(py·Sx,eff, 1.2·py·Zx)</td><td>min(${mo.Mcx_plastic_kNm}, ${mo.Mcx_elasticCap_kNm}) = ${mo.Mcx_kNm} kNm</td></tr>
+          <tr><td>Minor Cap min(py·Sy,eff, 1.2·py·Zy)</td><td>min(${mo.Mcy_plastic_kNm}, ${mo.Mcy_elasticCap_kNm}) = ${mo.Mcy_kNm} kNm</td></tr>
+        ` : `
+          <tr><td>Elastic Design Basis (${cls === 3 ? 'py·Z' : 'pyr·Z'})</td><td>Mc,x = ${mo.Mcx_kNm} / Mc,y = ${mo.Mcy_kNm} kNm</td></tr>
+        `}
+        <tr><td>Major Axis Mx / Mc,x</td><td>${state.Mx_kNm} / ${mo.Mcx_kNm} kNm (UR = ${mo.urMx.toFixed(3)})</td></tr>
+        <tr><td>Minor Axis My / Mc,y</td><td>${state.My_kNm} / ${mo.Mcy_kNm} kNm (UR = ${mo.urMy.toFixed(3)})</td></tr>
       </table>
       <div class="calc-note">${mo.note}</div>
     </div>
@@ -764,14 +778,22 @@ function renderCardLTB(res) {
         </div>
         ${ltb.exempt ? badgeHtml(true, 'EXEMPT') : badgeHtml(ltb.pass)}
       </div>
-      ${ltb.exempt ? `<div class="calc-note">${ltb.reason}</div>` : `
+      ${ltb.exempt ? `
+        <table class="calc-table">
+          <tr><td>Effective Length L_E / Minor r_LT</td><td>${(ltb.LE_mm / 1000).toFixed(2)} m / ${ltb.rLT_mm} mm (λ = ${ltb.lambda})</td></tr>
+          <tr><td>Buckling Moment Mb (= Mc,x)</td><td>${ltb.Mb_kNm} kNm</td></tr>
+        </table>
+        <div class="calc-note">${ltb.reason}</div>
+      ` : `
         ${urBarHtml(ltb.ur)}
         <table class="calc-table">
-          <tr><td>Effective Length L_E & Slenderness λ</td><td>${(ltb.LE_mm / 1000).toFixed(2)} m / λ = ${ltb.lambda}</td></tr>
-          <tr><td>Factors u, x, v, βw</td><td>${ltb.u}, ${ltb.x}, ${ltb.v}, ${ltb.betaW}</td></tr>
-          <tr><td>Equivalent Slenderness λ_LT (λ_L0=${ltb.lambdaL0})</td><td>${ltb.lambdaLT} (η_LT = ${ltb.etaLT})</td></tr>
+          <tr><td>Effective Length L_E / r_LT → λ = L_E/r_LT</td><td>${ltb.LE_mm.toFixed(0)} / ${ltb.rLT_mm} mm → λ = ${ltb.lambda}</td></tr>
+          <tr><td>Section Factors u, x / v, βw</td><td>u=${ltb.u}, x=${ltb.x} / v=${ltb.v}, βw=${ltb.betaW}</td></tr>
+          <tr><td>Equiv. Slenderness λ_LT = u·v·λ·√βw</td><td>${ltb.lambdaLT} (λ_L0 = ${ltb.lambdaL0})</td></tr>
+          <tr><td>Perry Factor η_LT / Euler p_E / φ_LT</td><td>η=${ltb.etaLT} / pE=${ltb.pE} / φ=${ltb.phiLT} MPa</td></tr>
           <tr><td>Bending Strength pb (${tblRef})</td><td>${ltb.pb} N/mm²</td></tr>
-          <tr><td>Buckling Moment Mb (m_LT·Mx / Mb)</td><td>${(ltb.mLT * state.Mx_kNm).toFixed(1)} / ${ltb.Mb_kNm} kNm</td></tr>
+          <tr><td>Buckling Moment Mb = min(Mc,x, pb·S or Z)</td><td>min(${res.moment.Mcx_kNm}, ${ltb.Mb_raw_kNm}) = ${ltb.Mb_kNm} kNm</td></tr>
+          <tr><td>Check m_LT·Mx / Mb (m_LT = ${ltb.mLT})</td><td>${(ltb.mLT * state.Mx_kNm).toFixed(1)} / ${ltb.Mb_kNm} kNm (UR = ${ltb.ur.toFixed(3)})</td></tr>
         </table>
       `}
     </div>
@@ -786,26 +808,28 @@ function renderCardAxial(res) {
       <div class="check-top">
         <div class="check-title-wrap">
           <h3>6. ${t('chkAxial')}</h3>
-          <div class="check-clause">${isComp ? 'Clause 8.7, Tables 8.7 & 8.8' : 'Clause 8.6 (Tension Member)'}</div>
+          <div class="check-clause">${isComp ? 'Clause 8.7, Tables 8.7 & 8.8 (App. 8.4)' : 'Clause 8.6 (Tension Member)'}</div>
         </div>
         ${badgeHtml(ax.pass)}
       </div>
       ${urBarHtml(ax.ur)}
       ${isComp ? `
         <table class="calc-table">
-          <tr><td>Buckling Curves (Table 8.7) x / y</td><td>Curve <strong>${ax.curves.x}</strong> / Curve <strong>${ax.curves.y}</strong></td></tr>
-          ${ax.weldedReduction > 0 ? `<tr><td>Welded Compression py,c = py − ${ax.weldedReduction} (Cl. 8.7.6)</td><td style="color:var(--warn)">${ax.pyComp} N/mm²</td></tr>` : ''}
+          <tr><td>Buckling Curves (Table 8.7) x / y</td><td>Curve <strong>${ax.curves.x}</strong> (α=${ax.alphaX}) / <strong>${ax.curves.y}</strong> (α=${ax.alphaY})</td></tr>
+          <tr><td>Design py,c / Limiting λ₀</td><td>${ax.pyComp} N/mm²${ax.weldedReduction > 0 ? ` (py−${ax.weldedReduction})` : ''} / λ₀ = ${ax.lambda0}</td></tr>
+          <tr><td>Effective Lengths L_Ex / L_Ey</td><td>${ax.LEx_mm.toFixed(0)} / ${ax.LEy_mm.toFixed(0)} mm</td></tr>
           <tr><td>Slenderness λ_x / ${ax.isAngleMinorV ? 'λ_v (minor)' : 'λ_y'}</td><td>${ax.lambdaX} / ${ax.lambdaY}</td></tr>
-          <tr><td>Compressive Strength pc,x / pc,y</td><td>${ax.pcx} / ${ax.pcy} N/mm²</td></tr>
-          <tr><td>Compression Capacity Pc,x / Pc,y</td><td>${ax.Pcx_kN} / ${ax.Pcy_kN} kN</td></tr>
-          <tr><td>Applied Fc / Governing Pc</td><td>${state.F_kN} / ${ax.Pc_kN} kN</td></tr>
+          <tr><td>Major Axis η_x / p_E,x / φ_x → pc,x</td><td>η=${ax.etaX} / pE=${ax.pEx} / φ=${ax.phiX} → <strong>${ax.pcx} MPa</strong></td></tr>
+          <tr><td>Minor Axis η_y / p_E,y / φ_y → pc,y</td><td>η=${ax.etaY} / pE=${ax.pEy} / φ=${ax.phiY} → <strong>${ax.pcy} MPa</strong></td></tr>
+          <tr><td>Axis Capacities Pc,x / Pc,y (Ag·pc)</td><td>${ax.Pcx_kN} / ${ax.Pcy_kN} kN</td></tr>
+          <tr><td>Applied Fc / Governing Pc = min(Pc,x, Pc,y)</td><td>${state.F_kN} / ${ax.Pc_kN} kN (UR = ${ax.ur.toFixed(3)})</td></tr>
         </table>
         ${ax.slendernessWarn ? `<div class="calc-note warn">Slenderness λ = ${ax.maxSlenderness} > 180 (typical CoP limit for compression struts).</div>` : `<div class="calc-note">${ax.curves.note}</div>`}
       ` : `
         <table class="calc-table">
-          <tr><td>Gross Area Ag</td><td>${res.section.A} cm²</td></tr>
+          <tr><td>Gross Area Ag</td><td>${res.section.A} cm² (${(res.section.A * 100).toFixed(0)} mm²)</td></tr>
           <tr><td>Tension Capacity Pt = Ag·py</td><td>${ax.Pt_kN} kN</td></tr>
-          <tr><td>Applied Tension Ft / Pt</td><td>${state.F_kN} / ${ax.Pt_kN} kN</td></tr>
+          <tr><td>Applied Tension Ft / Pt</td><td>${state.F_kN} / ${ax.Pt_kN} kN (UR = ${ax.ur.toFixed(3)})</td></tr>
         </table>
       `}
     </div>
@@ -826,13 +850,14 @@ function renderCardCombined(res) {
       </div>
       ${urBarHtml(cb.ur)}
       <table class="calc-table">
-        <tr><td>Cross-Section Capacity (F/Ag·py + Mx/Mcx + My/Mcy)</td><td>${cb.urCrossSection.toFixed(3)}</td></tr>
+        <tr><td>Squash Load Ag·py,eff</td><td>${cb.AgPy_kN} kN</td></tr>
+        <tr><td>Cross-Section (F/Ag·py + Mx/Mcx + My/Mcy)</td><td>${cb.termF_AgPy.toFixed(3)} + ${cb.termMx_Mcx.toFixed(3)} + ${cb.termMy_Mcy.toFixed(3)} = <strong>${cb.urCrossSection.toFixed(3)}</strong></td></tr>
         ${isComp ? `
-          <tr><td>Major Buckling (Fc/Pcx + mx·Mx/Mcx + my·My/Mcy)</td><td>${cb.urBuckMajor.toFixed(3)}</td></tr>
-          <tr><td>Minor Buckling (Fc/Pcy + mx·Mx/Mcx + my·My/Mcy)</td><td>${cb.urBuckMinor.toFixed(3)}</td></tr>
-          <tr><td>LTB Interaction (Fc/Pcy + mLT·Mx/Mb + my·My/Mcy)</td><td>${cb.urBuckLTB.toFixed(3)}</td></tr>
+          <tr><td>Major Buckling (Fc/Pcx + mx·Mx/Mcx + my·My/Mcy)</td><td>${cb.termFc_Pcx.toFixed(3)} + ${cb.termMxFac_Mcx.toFixed(3)} + ${cb.termMyFac_Mcy.toFixed(3)} = <strong>${cb.urBuckMajor.toFixed(3)}</strong></td></tr>
+          <tr><td>Minor Buckling (Fc/Pcy + mx·Mx/Mcx + my·My/Mcy)</td><td>${cb.termFc_Pcy.toFixed(3)} + ${cb.termMxFac_Mcx.toFixed(3)} + ${cb.termMyFac_Mcy.toFixed(3)} = <strong>${cb.urBuckMinor.toFixed(3)}</strong></td></tr>
+          <tr><td>LTB Interaction (Fc/Pcy + mLT·Mx/Mb + my·My/Mcy)</td><td>${cb.termFc_Pcy.toFixed(3)} + ${cb.termMltMx_Mb.toFixed(3)} + ${cb.termMyFac_Mcy.toFixed(3)} = <strong>${cb.urBuckLTB.toFixed(3)}</strong></td></tr>
         ` : `
-          <tr><td>Tension + Bending Interaction (Cl. 8.8)</td><td>${cb.urBuckMajor.toFixed(3)}</td></tr>
+          <tr><td>Tension + Bending (Ft/Pt + Mx/Mcx + My/Mcy)</td><td><strong>${cb.urBuckMajor.toFixed(3)}</strong></td></tr>
         `}
       </table>
     </div>
