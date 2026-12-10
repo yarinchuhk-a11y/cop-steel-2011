@@ -802,42 +802,194 @@ html, body {
   display: block;
 }
 
-/* ==================== PRINT HEADER ==================== */
+/* ==================== PRINT HEADER & IN-APP PRINT PREVIEW MODAL ==================== */
 .print-only-header {
   display: none;
 }
 
-@media print {
-  body {
-    background: #ffffff;
-    font-size: 11px;
-  }
-  .topbar, .sidebar, .no-print {
-    display: none !important;
-  }
-  .workspace {
-    display: block;
-  }
-  .main-content {
-    padding: 0;
-    max-width: 100%;
-  }
-  .print-only-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-end;
-    border-bottom: 2px solid #0f172a;
-    padding-bottom: 8px;
-    margin-bottom: 14px;
-  }
-  .card, .check-card, .status-banner {
-    box-shadow: none;
-    break-inside: avoid;
-  }
-  .checks-grid {
-    grid-template-columns: 1fr 1fr;
-    gap: 10px;
-  }
+.print-preview-modal[hidden] {
+  display: none !important;
+}
+
+.print-preview-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  padding: 16px;
+}
+
+.pp-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.72);
+  backdrop-filter: blur(2px);
+}
+
+.pp-dialog {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 1060px;
+  max-height: 100%;
+  background: var(--bg-canvas);
+  border-radius: 14px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.45);
+}
+
+.pp-topbar {
+  background: #0f172a;
+  color: #f8fafc;
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.pp-title {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.pp-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.pp-btn {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 8px 12px;
+  border-radius: 7px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.pp-btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.pp-btn.primary {
+  background: #2563eb;
+  border-color: #3b82f6;
+}
+
+.pp-btn.excel {
+  background: #15803d;
+  border-color: #22c55e;
+}
+
+.pp-btn.close {
+  background: rgba(239, 68, 68, 0.2);
+  border-color: rgba(248, 113, 113, 0.45);
+  color: #fecaca;
+}
+
+.pp-notice {
+  background: #fffbeb;
+  border-bottom: 1px solid #fcd34d;
+  color: #78350f;
+  padding: 10px 16px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.pp-notice-tip {
+  margin-top: 3px;
+  color: #92400e;
+  font-weight: 600;
+}
+
+.pp-feedback {
+  margin-top: 5px;
+  font-weight: 700;
+  color: #15803d;
+}
+
+.pp-feedback:empty {
+  display: none;
+}
+
+.pp-scroll {
+  flex: 1;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 16px;
+}
+
+.pp-paper {
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 20px 22px;
+  box-shadow: var(--shadow-sm);
+}
+
+.pp-paper .sheet-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 12px;
+  border-bottom: 2px solid #0f172a;
+  padding-bottom: 8px;
+  margin-bottom: 12px;
+}
+
+.calc-inputs-summary {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 9px 12px;
+  margin-bottom: 12px;
+}
+
+.calc-inputs-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-secondary);
+  margin-bottom: 6px;
+}
+
+.calc-inputs-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px 10px;
+}
+
+.calc-input-item {
+  display: flex;
+  flex-direction: column;
+}
+
+.ci-k {
+  font-size: 10px;
+  color: var(--ink-muted);
+  font-weight: 600;
+}
+
+.ci-v {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-primary);
 }
 
 /* ==================== RESPONSIVE ==================== */
@@ -857,6 +1009,9 @@ html, body {
   .props-grid {
     grid-template-columns: repeat(3, 1fr);
   }
+  .calc-inputs-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
 }
 
 @media (max-width: 720px) {
@@ -871,5 +1026,81 @@ html, body {
   }
   .props-grid {
     grid-template-columns: repeat(2, 1fr);
+  }
+  .print-preview-modal {
+    padding: 0;
+  }
+  .pp-dialog {
+    border-radius: 0;
+  }
+  .pp-scroll {
+    padding: 10px;
+  }
+  .pp-paper {
+    padding: 14px;
+  }
+  .pp-paper .sheet-header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .calc-inputs-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+/* ==================== PRINT STYLES (MUST FOLLOW RESPONSIVE MEDIA QUERIES) ==================== */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 10mm;
+  }
+  html, body {
+    background: #ffffff;
+    font-size: 11px;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .topbar, .sidebar, .no-print, .print-preview-modal {
+    display: none !important;
+  }
+  .workspace {
+    display: block;
+    grid-template-columns: none;
+    min-height: 0 !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+  .main-content {
+    padding: 0;
+    max-width: 100%;
+    overflow: visible !important;
+  }
+  .print-only-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    border-bottom: 2px solid #0f172a;
+    padding-bottom: 8px;
+    margin-bottom: 14px;
+  }
+  .overview-grid {
+    grid-template-columns: 270px 1fr;
+    gap: 12px;
+  }
+  .props-grid {
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
+  }
+  .card, .check-card, .status-banner {
+    box-shadow: none;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .checks-grid {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
   }
 }

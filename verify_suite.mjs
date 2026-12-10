@@ -11,6 +11,12 @@ import { renderSectionSVG } from './js/sectionSvg.js';
 import { renderCompressionCurvesSVG, renderLTBCurveSVG } from './js/chartsSvg.js';
 import { I18N } from './js/i18n.js';
 import { buildCalcSheetXlsx } from './js/exportExcel.js';
+import {
+  detectPrintEnvironment,
+  triggerPrintWithFallback,
+  buildCalcSheetFilename,
+  buildStandaloneCalcSheetHtml
+} from './js/printSheet.js';
 
 let passed = 0;
 let failed = 0;
@@ -181,6 +187,8 @@ assert(wboxRes.summary.pass, `WBOX Mega Column preset passes (UR=${wboxRes.summa
 const enKeys = Object.keys(I18N.en);
 const zhKeys = Object.keys(I18N.zh);
 assert(enKeys.length === zhKeys.length, `i18n EN (${enKeys.length}) and ZH (${zhKeys.length}) key parity`);
+assert(enKeys.every(k => Object.prototype.hasOwnProperty.call(I18N.zh, k)), 'Every EN i18n key exists in ZH');
+assert(zhKeys.every(k => Object.prototype.hasOwnProperty.call(I18N.en, k)), 'Every ZH i18n key exists in EN');
 
 // 10. Verify Native Excel (.xlsx) Calculation Sheet Generation (EN, ZH, Welded, LTB-Exempt, Tension)
 function decodeAscii(bytes) {
@@ -276,6 +284,89 @@ assert(ubTorRes.summary.governingCheck.includes('Torsion'), `Torsion governs whe
 // Zero torsion -> N/A, does not affect governing check
 assert(wihRes.torsion.active === false && wihRes.torsion.ur === 0, 'Zero torsion is inactive (UR=0)');
 
+// 12. Verify iPhone / iOS WebView Print Fallback & Standalone HTML Calc Sheet
+const envIosWv = detectPrintEnvironment({
+  userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.48',
+  platform: 'iPhone',
+  maxTouchPoints: 5
+}, { print: () => {} });
+assert(envIosWv.isIOS && envIosWv.isIOSWebView && envIosWv.isInAppBrowser, 'Detects iPhone WeChat WKWebView');
+
+const envIosRawWv = detectPrintEnvironment({
+  userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148',
+  platform: 'iPhone',
+  maxTouchPoints: 5
+}, { print: () => {} });
+assert(envIosRawWv.isIOS && envIosRawWv.isIOSWebView, 'Detects bare iOS WKWebView without Safari token');
+
+const envIosSafari = detectPrintEnvironment({
+  userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1',
+  platform: 'iPhone',
+  maxTouchPoints: 5
+}, { print: () => {} });
+assert(envIosSafari.isIOS && !envIosSafari.isIOSWebView, 'Distinguishes iPhone Safari from iOS WebView');
+
+// Test silent no-op window.print() fallback on iPhone WKWebView
+let fallbackReason = null;
+let scheduledCb = null;
+const mockWinBlocked = {
+  print: () => {},
+  addEventListener: () => {},
+  removeEventListener: () => {},
+  setTimeout: (fn) => { scheduledCb = fn; return 1; },
+  clearTimeout: () => {}
+};
+triggerPrintWithFallback({
+  onBlockedFallback: (reason) => { fallbackReason = reason; },
+  win: mockWinBlocked,
+  nav: { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148', platform: 'iPhone', maxTouchPoints: 5 },
+  doc: { addEventListener: () => {}, removeEventListener: () => {}, hidden: false }
+});
+assert(typeof scheduledCb === 'function', 'Schedules fallback check on silent iOS WebView print');
+if (scheduledCb) scheduledCb();
+assert(fallbackReason === 'blocked', `Triggers blocked fallback on silent iOS WebView print (got ${fallbackReason})`);
+
+// Test normal browser firing beforeprint does NOT trigger fallback
+let normalFallback = false;
+const listeners = {};
+const mockWinOk = {
+  print: () => { if (listeners.beforeprint) listeners.beforeprint(); },
+  addEventListener: (ev, fn) => { listeners[ev] = fn; },
+  removeEventListener: (ev) => { delete listeners[ev]; },
+  setTimeout: (fn) => { fn(); return 1; },
+  clearTimeout: () => {}
+};
+triggerPrintWithFallback({
+  onBlockedFallback: () => { normalFallback = true; },
+  win: mockWinOk,
+  nav: { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) Version/17.4 Mobile/15E148 Safari/604.1', platform: 'iPhone', maxTouchPoints: 5 },
+  doc: { addEventListener: () => {}, removeEventListener: () => {}, hidden: false }
+});
+assert(normalFallback === false, 'Does not trigger fallback when beforeprint fires normally');
+
+// Test standalone HTML calc sheet generation (EN & ZH)
+const htmlName = buildCalcSheetFilename(ub305, { projectRef: 'B1 / Floor Beam' }, '2026-12-11');
+assert(htmlName === 'CoP_Steel_2011_B1_Floor_Beam_UKB_305x165x40_2026-12-11.html', `Safe standalone .html filename (${htmlName})`);
+
+const standaloneZh = buildStandaloneCalcSheetHtml({
+  section: ub305,
+  state: excelCases[0].state,
+  lang: 'zh',
+  headerHtml: '<strong>HEADER</strong>',
+  statusHtml: '<div class="status-banner">PASS</div>',
+  svgTitle: 'UKB 305x165x40',
+  svgClassTag: 'Class 1',
+  svgHtml: '<svg></svg>',
+  propStandardTag: 'BS EN 10365',
+  propsHtml: '<div class="prop-box"></div>',
+  checksHtml: '<div class="check-card"></div>'
+});
+assert(standaloneZh.startsWith('<!DOCTYPE html>') && standaloneZh.includes('lang="zh-Hant"'), 'Standalone HTML has valid ZH doctype/lang');
+assert(standaloneZh.includes(I18N.zh.printInputsSummary) && standaloneZh.includes(I18N.zh.btnPrint), 'Standalone HTML uses ZH i18n strings');
+assert(standaloneZh.indexOf('@media print {') > standaloneZh.indexOf('@media (max-width: 760px)'), 'Standalone HTML places @media print after responsive @media');
+assert(!standaloneZh.includes('NaN') && !standaloneZh.includes('undefined'), 'Standalone HTML contains zero NaN/undefined');
+
 print(`\n=== VERIFICATION COMPLETE: ${passed} passed, ${failed} failed ===`);
 print(`Sample WIH 900x350x14x30 (S355): Class=${wihRes.classification.sectionClass}, Mcx=${wihRes.moment.Mcx_kNm}kNm, Mb=${wihRes.ltb.Mb_kNm}kNm, MaxUR=${wihRes.summary.maxUR} (${wihRes.summary.pass ? 'PASS' : 'FAIL'})`);
 print(`Sample WBOX 500x500x25x25 (S355): Class=${wboxRes.classification.sectionClass}, Pc=${wboxRes.axial.Pc_kN}kN, Mcx=${wboxRes.moment.Mcx_kNm}kNm, MaxUR=${wboxRes.summary.maxUR} (${wboxRes.summary.pass ? 'PASS' : 'FAIL'})`);
+if (failed > 0) throw new Error(`${failed} verification test(s) failed`);

@@ -379,6 +379,30 @@
     </main>
   </div>
 
+  <!-- IN-APP PRINT PREVIEW MODAL (iPhone / iOS WebView Fallback) -->
+  <div class="print-preview-modal no-print" id="printPreviewModal" role="dialog" aria-modal="true" aria-labelledby="printPreviewTitle" hidden>
+    <div class="pp-backdrop" id="ppBackdrop"></div>
+    <div class="pp-dialog">
+      <div class="pp-topbar">
+        <h2 class="pp-title" id="printPreviewTitle" data-i18n="printPreviewTitle">Calculation Sheet — Print Preview</h2>
+        <div class="pp-actions">
+          <button type="button" class="pp-btn primary" id="btnPreviewShare" data-i18n="btnShareSheet">Share (iOS)</button>
+          <button type="button" class="pp-btn excel" id="btnPreviewDownload" data-i18n="btnDownloadHtml">Download .html</button>
+          <button type="button" class="pp-btn" id="btnPreviewSysPrint" data-i18n="btnTryPrint">System Print</button>
+          <button type="button" class="pp-btn close" id="btnPreviewClose" data-i18n="btnClosePreview">Close</button>
+        </div>
+      </div>
+      <div class="pp-notice" id="ppNotice">
+        <div id="ppNoticeMain" data-i18n="printBlockedNotice">System print is restricted in this browser / iOS WebView. Use "Share (iOS)" to open in Safari, AirPrint, or Save to Files, or download the standalone .html calculation sheet.</div>
+        <div class="pp-notice-tip" id="ppNoticeTip" data-i18n="printPreviewTip">Tip: Open the shared or downloaded .html file in Safari and use Share → Print to save a crisp PDF.</div>
+        <div class="pp-feedback" id="ppFeedback" aria-live="polite"></div>
+      </div>
+      <div class="pp-scroll">
+        <div class="pp-paper" id="ppPaper"></div>
+      </div>
+    </div>
+  </div>
+
   <script type="module" src="./js/app.js"></script>
 </body>
 </html>

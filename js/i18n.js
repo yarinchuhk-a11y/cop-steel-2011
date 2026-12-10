@@ -99,9 +99,19 @@ export const I18N = {
     // Curves
     curTitle: 'HK CoP Steel 2011 Buckling Curves',
     curSubtitle: 'Compression strut curves (a0, a, b, c, d — Table 8.8 & Appendix 8.4) and Lateral-Torsional Buckling curve (Table 8.3a) for current py.',
-    // Print metadata
+    // Print metadata & iOS Print Preview fallback
     projectMeta: 'Project / Element Ref',
     propSummary: 'Geometric & Section Properties',
+    printPreviewTitle: 'Calculation Sheet — Print Preview',
+    printBlockedNotice: 'System print is restricted in this browser / iOS WebView. Use "Share (iOS)" to open in Safari, AirPrint, or Save to Files, or download the standalone .html calculation sheet.',
+    printPreviewTip: 'Tip: Open the shared or downloaded .html file in Safari and use Share → Print to save a crisp PDF.',
+    btnShareSheet: 'Share (iOS)',
+    btnDownloadHtml: 'Download .html',
+    btnTryPrint: 'System Print',
+    btnClosePreview: 'Close',
+    printInputsSummary: 'Design Actions & Member Parameters Summary',
+    printShareFallback: 'Native file sharing is unavailable here — downloaded standalone .html calculation sheet instead.',
+    printDownloadDone: 'Standalone .html calculation sheet downloaded.',
     // Family names
     families: {
       UKB: 'UKB / UB — Universal Beams',
@@ -210,6 +220,16 @@ export const I18N = {
     curSubtitle: '顯示當前設計強度 py 下的軸壓柱子曲線 (a0, a, b, c, d — 表 8.8) 與側扭屈曲曲線 (表 8.3a) 及當前構件工作點。',
     projectMeta: '項目 / 構件編號',
     propSummary: '截面幾何與力學特性',
+    printPreviewTitle: '結構計算書 — 列印預覽',
+    printBlockedNotice: '此瀏覽器／iOS 內嵌視窗（WebView）限制了系統列印。請按「分享 (iOS)」以透過 Safari、AirPrint 列印或儲存至「檔案」，或下載獨立 .html 計算書。',
+    printPreviewTip: '提示：於 Safari 開啟分享或下載的 .html 計算書，點擊「分享 → 列印」即可輸出清晰 PDF。',
+    btnShareSheet: '分享 (iOS)',
+    btnDownloadHtml: '下載 .html',
+    btnTryPrint: '系統列印',
+    btnClosePreview: '關閉',
+    printInputsSummary: '設計內力與構件參數摘要',
+    printShareFallback: '此環境不支援原生檔案分享，已改為下載獨立 .html 計算書。',
+    printDownloadDone: '已下載獨立 .html 計算書。',
     families: {
       UKB: 'UKB / UB — 通用工字梁',
       UKC: 'UKC / UC — 通用 H 型鋼柱',

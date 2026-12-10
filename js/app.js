@@ -12,6 +12,14 @@ import { checkMemberCoP2011 } from './copSteel.js';
 import { renderSectionSVG } from './sectionSvg.js';
 import { renderCompressionCurvesSVG, renderLTBCurveSVG } from './chartsSvg.js';
 import { exportCalcSheetToExcel } from './exportExcel.js';
+import {
+  buildCalcSheetFilename,
+  buildPreviewSheetBodyHtml,
+  buildStandaloneCalcSheetHtml,
+  downloadCalcSheetHtml,
+  shareCalcSheetHtml,
+  triggerPrintWithFallback
+} from './printSheet.js';
 
 // Realistic Hong Kong structural engineering presets
 const PRESETS = [
@@ -403,14 +411,55 @@ function bindEvents() {
     exportCalcSheetToExcel(section, result, state);
   });
 
-  // Print Calculation Sheet
+  // Print Calculation Sheet (with iPhone / iOS WebView blocked-print detection & fallback preview)
   $('btnPrint').addEventListener('click', () => {
     // Switch to design view before printing
     state.activeView = 'design';
     document.querySelectorAll('.nav-tab').forEach(x => x.classList.toggle('active', x.dataset.view === 'design'));
     document.querySelectorAll('.view-panel').forEach(p => p.classList.toggle('active', p.id === 'view-design'));
     recalculateAndRender();
-    window.print();
+    triggerPrintWithFallback({
+      onBlockedFallback: () => openPrintPreviewModal()
+    });
+  });
+
+  // In-App Print Preview Modal actions
+  $('btnPreviewClose').addEventListener('click', closePrintPreviewModal);
+  $('ppBackdrop').addEventListener('click', closePrintPreviewModal);
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !$('printPreviewModal').hidden) {
+      closePrintPreviewModal();
+    }
+  });
+
+  $('btnPreviewDownload').addEventListener('click', () => {
+    const snap = collectCurrentCalcSheetSnapshot();
+    const html = buildStandaloneCalcSheetHtml(snap);
+    const filename = buildCalcSheetFilename(snap.section, state);
+    downloadCalcSheetHtml(html, filename);
+    $('ppFeedback').textContent = t('printDownloadDone');
+  });
+
+  $('btnPreviewShare').addEventListener('click', async () => {
+    const snap = collectCurrentCalcSheetSnapshot();
+    const html = buildStandaloneCalcSheetHtml(snap);
+    const filename = buildCalcSheetFilename(snap.section, state);
+    const title = `CoP Steel 2011 — ${state.projectRef || 'Member'} (${snap.section.family} ${snap.section.name})`;
+    const text = `${title} — HKBD CoP Steel 2011 Calculation Sheet`;
+    const outcome = await shareCalcSheetHtml({ html, filename, title, text });
+    if (outcome.status === 'fallback_download') {
+      $('ppFeedback').textContent = t('printShareFallback');
+    } else if (outcome.status === 'shared') {
+      $('ppFeedback').textContent = '';
+    }
+  });
+
+  $('btnPreviewSysPrint').addEventListener('click', () => {
+    try {
+      window.print();
+    } catch (_) {
+      $('ppFeedback').textContent = t('printBlockedNotice');
+    }
   });
 
   // Section selectors
@@ -547,6 +596,40 @@ function applyI18n() {
 function updatePrintMeta() {
   const now = new Date().toISOString().slice(0, 10);
   $('printMeta').innerHTML = `Ref: <strong>${state.projectRef || 'Member-1'}</strong><br/>Date: ${now}`;
+}
+
+function collectCurrentCalcSheetSnapshot() {
+  const section = getCurrentSection();
+  return {
+    section,
+    state,
+    lang: state.lang,
+    headerHtml: $('printHeader').innerHTML,
+    statusHtml: $('statusBannerWrap').innerHTML,
+    svgTitle: $('svgSectionTitle').textContent,
+    svgClassTag: $('svgClassTag').textContent,
+    svgHtml: $('sectionSvgWrap').innerHTML,
+    propStandardTag: $('propStandardTag').textContent,
+    propsHtml: $('propsGrid').innerHTML,
+    checksHtml: $('checksGrid').innerHTML
+  };
+}
+
+function openPrintPreviewModal() {
+  const modal = $('printPreviewModal');
+  if (!modal) return;
+  const snap = collectCurrentCalcSheetSnapshot();
+  $('ppPaper').innerHTML = buildPreviewSheetBodyHtml(snap);
+  $('ppFeedback').textContent = '';
+  modal.hidden = false;
+  document.body.style.overflow = 'hidden';
+}
+
+function closePrintPreviewModal() {
+  const modal = $('printPreviewModal');
+  if (!modal) return;
+  modal.hidden = true;
+  document.body.style.overflow = '';
 }
 
 // ==================== CORE RENDER PIPELINE ====================
