@@ -359,7 +359,33 @@ export function checkMemberCoP2011(section, inputs) {
   const Vy = Math.abs(Vy_kN);
   const Vx = Math.abs(Vx_kN);
   const T_abs = Math.abs(T_kNm);
-  const L_mm = Math.max(100, L_m * 1000);
+  // Validate critical geometric & load inputs (never silently clamp L <= 0 or NaN to 100 mm!)
+  const inputErrors = [];
+  if (!Number.isFinite(L_m) || L_m <= 0) inputErrors.push('Member length L must be > 0 m');
+  if (!Number.isFinite(kx) || kx <= 0) inputErrors.push('Effective length factor kx must be > 0');
+  if (!Number.isFinite(ky) || ky <= 0) inputErrors.push('Effective length factor ky must be > 0');
+  if (!Number.isFinite(kLT) || kLT < 0) inputErrors.push('LTB factor kLT must be >= 0');
+  if (!Number.isFinite(mLT) || mLT <= 0) inputErrors.push('mLT must be > 0');
+  if (!Number.isFinite(mx) || mx <= 0 || !Number.isFinite(my) || my <= 0) inputErrors.push('mx and my must be > 0');
+  if (!Number.isFinite(F_kN) || F_kN < 0) inputErrors.push('Axial force F must be >= 0');
+  if (!Number.isFinite(Mx_kNm) || Mx_kNm < 0 || !Number.isFinite(My_kNm) || My_kNm < 0) inputErrors.push('Moments Mx, My must be >= 0');
+  if (!Number.isFinite(Vy_kN) || Vy_kN < 0 || !Number.isFinite(Vx_kN) || Vx_kN < 0) inputErrors.push('Shears Vy, Vx must be >= 0');
+  if (!Number.isFinite(T_kNm) || T_kNm < 0) inputErrors.push('Torsion T must be >= 0');
+  if (!Number.isFinite(slsLoad) || slsLoad < 0) inputErrors.push('SLS load must be >= 0');
+  if (inputErrors.length > 0) {
+    return {
+      invalid: true,
+      errors: inputErrors,
+      summary: {
+        pass: false,
+        maxUR: NaN,
+        governingCheck: 'Invalid Input',
+        checks: []
+      }
+    };
+  }
+
+  const L_mm = L_m * 1000;
 
   // 1. Material Design Strength (Section 3.1, Table 3.2 / 3.3)
   const py = getDesignStrength(grade, section.tMax);

@@ -377,8 +377,19 @@ for (const tc of excelCases) {
   assert(rawPdf.includes('xref\n') && rawPdf.includes('trailer\n') && rawPdf.trimEnd().endsWith('%%EOF'), `PDF xref/trailer/EOF valid for ${tc.label}`);
   assert(filename.endsWith('.pdf') && !/[\\/:*?"<>|]/.test(filename), `PDF safe filename for ${tc.label}: ${filename}`);
   assert(pageCount >= 1 && pageCount <= 4, `PDF clean pagination (${pageCount} pages) for ${tc.label}`);
-  assert(rawPdf.includes('STRUCTURAL STEEL MEMBER DESIGN CALCULATION SHEET'), `PDF formal header present for ${tc.label}`);
+  if (tc.state.lang === 'zh') {
+    assert(rawPdf.includes('/BaseFont /MHei-Medium') && rawPdf.includes('/Encoding /UniCNS-UTF16-H') && rawPdf.includes('/FC '), `ZH PDF uses native CJK CIDFont /FC for ${tc.label}`);
+    assert(/<[0-9A-F]{16,}> Tj/.test(rawPdf), `ZH PDF contains UTF-16BE Traditional Chinese text for ${tc.label}`);
+  } else {
+    assert(rawPdf.includes('STRUCTURAL STEEL MEMBER DESIGN CALCULATION SHEET'), `PDF formal header present for ${tc.label}`);
+  }
   assert(!rawPdf.includes('NaN') && !rawPdf.includes('undefined'), `PDF contains zero NaN/undefined for ${tc.label}`);
+}
+
+// 14. Audit Regression: Reject L <= 0 or NaN (no silent 100 mm clamp returning PASS!)
+for (const badL of [0, -2, NaN]) {
+  const badRes = checkMemberCoP2011(ub305, { ...excelCases[0].state, L_m: badL });
+  assert(badRes.invalid === true && badRes.summary.pass === false, `Rejects invalid member length L=${badL} without silent clamping`);
 }
 
 print(`\n=== VERIFICATION COMPLETE: ${passed} passed, ${failed} failed ===`);

@@ -407,15 +407,19 @@ function bindEvents() {
 
   // Export Calculation Sheet to Excel (.xlsx)
   $('btnExportExcel').addEventListener('click', () => {
+    if (validateSteelState().length > 0) return;
     const section = getCurrentSection();
     const result = checkMemberCoP2011(section, state);
+    if (result.invalid) return;
     exportCalcSheetToExcel(section, result, state);
   });
 
   // Export Calculation Sheet to PDF (Direct .pdf download on Desktop/Android; Native iOS Share / Fallback Preview on iPhone)
   $('btnPrint').addEventListener('click', async () => {
+    if (validateSteelState().length > 0) return;
     const section = getCurrentSection();
     const result = checkMemberCoP2011(section, state);
+    if (result.invalid) return;
     const { bytes, filename } = buildCalcSheetPdf(section, result, state);
     const env = detectPrintEnvironment();
 
@@ -520,12 +524,10 @@ function bindEvents() {
   ];
   weldBindings.forEach(([id, key]) => {
     $(id).addEventListener('input', e => {
-      const v = parseFloat(e.target.value);
-      if (Number.isFinite(v) && v >= 0) {
-        state[key] = v;
-        state.customWelded = true;
-        recalculateAndRender();
-      }
+      const raw = e.target.value.trim();
+      state[key] = raw === '' ? NaN : parseFloat(raw);
+      state.customWelded = true;
+      recalculateAndRender();
     });
   });
 
@@ -567,8 +569,8 @@ function bindEvents() {
   ];
   numBindings.forEach(([id, key]) => {
     $(id).addEventListener('input', e => {
-      const v = parseFloat(e.target.value);
-      state[key] = Number.isFinite(v) ? v : 0;
+      const raw = e.target.value.trim();
+      state[key] = raw === '' ? NaN : parseFloat(raw);
       recalculateAndRender();
     });
   });
@@ -657,11 +659,64 @@ function closePrintPreviewModal() {
   document.body.style.overflow = '';
 }
 
+function validateSteelState() {
+  const isZh = state.lang === 'zh';
+  const L = (en, zh) => (isZh ? zh : en);
+  const errs = [];
+  if (!Number.isFinite(state.L_m) || state.L_m <= 0) errs.push(L('Member length L must be > 0 m', '構件長度 L 必須大於 0 m'));
+  if (!Number.isFinite(state.kx) || state.kx <= 0) errs.push(L('kx must be > 0', 'kx 必須大於 0'));
+  if (!Number.isFinite(state.ky) || state.ky <= 0) errs.push(L('ky must be > 0', 'ky 必須大於 0'));
+  if (!Number.isFinite(state.kLT) || state.kLT < 0) errs.push(L('kLT must be ≥ 0', 'kLT 必須 ≥ 0'));
+  if (!Number.isFinite(state.mLT) || state.mLT <= 0) errs.push(L('mLT must be > 0', 'mLT 必須大於 0'));
+  if (!Number.isFinite(state.mx) || state.mx <= 0 || !Number.isFinite(state.my) || state.my <= 0) errs.push(L('mx, my must be > 0', 'mx、my 必須大於 0'));
+  if (!Number.isFinite(state.F_kN) || state.F_kN < 0) errs.push(L('Axial force F must be ≥ 0', '軸力 F 不可留空或為負數'));
+  if (!Number.isFinite(state.Mx_kNm) || state.Mx_kNm < 0) errs.push(L('Moment Mx must be ≥ 0', '彎矩 Mx 不可留空或為負數'));
+  if (!Number.isFinite(state.My_kNm) || state.My_kNm < 0) errs.push(L('Moment My must be ≥ 0', '彎矩 My 不可留空或為負數'));
+  if (!Number.isFinite(state.Vy_kN) || state.Vy_kN < 0) errs.push(L('Shear Vy must be ≥ 0', '剪力 Vy 不可留空或為負數'));
+  if (!Number.isFinite(state.Vx_kN) || state.Vx_kN < 0) errs.push(L('Shear Vx must be ≥ 0', '剪力 Vx 不可留空或為負數'));
+  if (!Number.isFinite(state.T_kNm) || state.T_kNm < 0) errs.push(L('Torsion T must be ≥ 0', '扭矩 T 不可留空或為負數'));
+  if (!Number.isFinite(state.slsLoad) || state.slsLoad < 0) errs.push(L('SLS load must be ≥ 0', 'SLS 荷載不可留空或為負數'));
+  if ((state.family === 'WIH' || state.family === 'WBOX') && state.customWelded) {
+    if (!Number.isFinite(state.weldD) || state.weldD <= 0 || !Number.isFinite(state.weldB) || state.weldB <= 0 ||
+        !Number.isFinite(state.weldTw) || state.weldTw <= 0 || !Number.isFinite(state.weldTf) || state.weldTf <= 0 ||
+        !Number.isFinite(state.weldSw) || state.weldSw < 0 || state.weldD <= 2 * state.weldTf || state.weldB <= state.weldTw) {
+      errs.push(L('Invalid welded plate dimensions (D > 2·Tf, B > tw)', '焊接截面尺寸無效 (須滿足 D > 2·Tf 且 B > tw)'));
+    }
+  }
+  return errs;
+}
+
 // ==================== CORE RENDER PIPELINE ====================
 function recalculateAndRender() {
+  updatePrintMeta();
+  const errs = validateSteelState();
+  const btnEx = $('btnExportExcel');
+  const btnPr = $('btnPrint');
+  if (errs.length > 0) {
+    if (btnEx) btnEx.disabled = true;
+    if (btnPr) btnPr.disabled = true;
+    if (state.activeView === 'design') {
+      const isZh = state.lang === 'zh';
+      $('statusBannerWrap').innerHTML = `
+        <div class="status-banner fail">
+          <div class="status-left">
+            <div class="status-pill">${isZh ? '輸入無效' : 'INVALID INPUT'}</div>
+            <div>
+              <div class="status-section-title">${isZh ? '請修正空白或無效的數值輸入' : 'Invalid or Missing Numeric Inputs'}</div>
+              <div class="status-meta-sub">${errs.join(' · ')}</div>
+            </div>
+          </div>
+        </div>
+      `;
+      $('checksGrid').innerHTML = '';
+    }
+    return;
+  }
+  if (btnEx) btnEx.disabled = false;
+  if (btnPr) btnPr.disabled = false;
+
   const section = getCurrentSection();
   const result = checkMemberCoP2011(section, state);
-  updatePrintMeta();
 
   if (state.activeView === 'design') {
     renderDesignView(section, result);
