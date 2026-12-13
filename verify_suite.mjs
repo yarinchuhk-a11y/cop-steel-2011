@@ -11,6 +11,7 @@ import { renderSectionSVG } from './js/sectionSvg.js';
 import { renderCompressionCurvesSVG, renderLTBCurveSVG } from './js/chartsSvg.js';
 import { I18N } from './js/i18n.js';
 import { buildCalcSheetXlsx } from './js/exportExcel.js';
+import { buildCalcSheetPdf } from './js/exportPdf.js';
 import {
   detectPrintEnvironment,
   triggerPrintWithFallback,
@@ -365,6 +366,20 @@ assert(standaloneZh.startsWith('<!DOCTYPE html>') && standaloneZh.includes('lang
 assert(standaloneZh.includes(I18N.zh.printInputsSummary) && standaloneZh.includes(I18N.zh.btnPrint), 'Standalone HTML uses ZH i18n strings');
 assert(standaloneZh.indexOf('@media print {') > standaloneZh.indexOf('@media (max-width: 760px)'), 'Standalone HTML places @media print after responsive @media');
 assert(!standaloneZh.includes('NaN') && !standaloneZh.includes('undefined'), 'Standalone HTML contains zero NaN/undefined');
+
+// 13. Verify Native Vector PDF 1.4 Generation across All Key Section Types
+for (const tc of excelCases) {
+  const r = checkMemberCoP2011(tc.sec, tc.state);
+  const { bytes, filename, pageCount } = buildCalcSheetPdf(tc.sec, r, tc.state);
+  const rawPdf = decodeAscii(bytes);
+  assert(bytes instanceof Uint8Array && bytes.length > 5000, `PDF generated with non-trivial size for ${tc.label} (${bytes.length} bytes)`);
+  assert(rawPdf.startsWith('%PDF-1.4\n'), `PDF 1.4 header valid for ${tc.label}`);
+  assert(rawPdf.includes('xref\n') && rawPdf.includes('trailer\n') && rawPdf.trimEnd().endsWith('%%EOF'), `PDF xref/trailer/EOF valid for ${tc.label}`);
+  assert(filename.endsWith('.pdf') && !/[\\/:*?"<>|]/.test(filename), `PDF safe filename for ${tc.label}: ${filename}`);
+  assert(pageCount >= 1 && pageCount <= 4, `PDF clean pagination (${pageCount} pages) for ${tc.label}`);
+  assert(rawPdf.includes('STRUCTURAL STEEL MEMBER DESIGN CALCULATION SHEET'), `PDF formal header present for ${tc.label}`);
+  assert(!rawPdf.includes('NaN') && !rawPdf.includes('undefined'), `PDF contains zero NaN/undefined for ${tc.label}`);
+}
 
 print(`\n=== VERIFICATION COMPLETE: ${passed} passed, ${failed} failed ===`);
 print(`Sample WIH 900x350x14x30 (S355): Class=${wihRes.classification.sectionClass}, Mcx=${wihRes.moment.Mcx_kNm}kNm, Mb=${wihRes.ltb.Mb_kNm}kNm, MaxUR=${wihRes.summary.maxUR} (${wihRes.summary.pass ? 'PASS' : 'FAIL'})`);

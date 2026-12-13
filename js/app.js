@@ -13,12 +13,13 @@ import { renderSectionSVG } from './sectionSvg.js';
 import { renderCompressionCurvesSVG, renderLTBCurveSVG } from './chartsSvg.js';
 import { exportCalcSheetToExcel } from './exportExcel.js';
 import {
-  buildCalcSheetFilename,
+  buildCalcSheetPdf,
+  downloadPdfBytes,
+  sharePdfBytes
+} from './exportPdf.js';
+import {
   buildPreviewSheetBodyHtml,
-  buildStandaloneCalcSheetHtml,
-  downloadCalcSheetHtml,
-  shareCalcSheetHtml,
-  triggerPrintWithFallback
+  detectPrintEnvironment
 } from './printSheet.js';
 
 // Realistic Hong Kong structural engineering presets
@@ -411,19 +412,43 @@ function bindEvents() {
     exportCalcSheetToExcel(section, result, state);
   });
 
-  // Print Calculation Sheet (with iPhone / iOS WebView blocked-print detection & fallback preview)
-  $('btnPrint').addEventListener('click', () => {
-    // Switch to design view before printing
-    state.activeView = 'design';
-    document.querySelectorAll('.nav-tab').forEach(x => x.classList.toggle('active', x.dataset.view === 'design'));
-    document.querySelectorAll('.view-panel').forEach(p => p.classList.toggle('active', p.id === 'view-design'));
-    recalculateAndRender();
-    triggerPrintWithFallback({
-      onBlockedFallback: () => openPrintPreviewModal()
-    });
+  // Export Calculation Sheet to PDF (Direct .pdf download on Desktop/Android; Native iOS Share / Fallback Preview on iPhone)
+  $('btnPrint').addEventListener('click', async () => {
+    const section = getCurrentSection();
+    const result = checkMemberCoP2011(section, state);
+    const { bytes, filename } = buildCalcSheetPdf(section, result, state);
+    const env = detectPrintEnvironment();
+
+    if (env.isIOS) {
+      const title = `CoP Steel 2011 - ${state.projectRef || 'Member'} (${section.family} ${section.name})`;
+      const text = `${title} - HKBD CoP Steel 2011 Calculation Sheet (PDF)`;
+      // Prefer native iOS Share Sheet (Save to Files / AirPrint / AirDrop / Quick Look PDF)
+      if (typeof navigator !== 'undefined' && typeof navigator.share === 'function' && typeof File === 'function') {
+        try {
+          const pdfFile = new File([bytes], filename, { type: 'application/pdf' });
+          if (typeof navigator.canShare === 'function' && navigator.canShare({ files: [pdfFile] })) {
+            await navigator.share({ files: [pdfFile], title, text });
+            return;
+          }
+        } catch (err) {
+          if (err && err.name === 'AbortError') return;
+        }
+      }
+      // Fallback for restricted iOS WebViews without file Share support: trigger download + open PDF preview modal
+      state.activeView = 'design';
+      document.querySelectorAll('.nav-tab').forEach(x => x.classList.toggle('active', x.dataset.view === 'design'));
+      document.querySelectorAll('.view-panel').forEach(p => p.classList.toggle('active', p.id === 'view-design'));
+      recalculateAndRender();
+      openPrintPreviewModal();
+      downloadPdfBytes(bytes, filename);
+      return;
+    }
+
+    // Desktop & Android: direct native .pdf file download
+    downloadPdfBytes(bytes, filename);
   });
 
-  // In-App Print Preview Modal actions
+  // In-App Print Preview Modal actions (PDF fallback)
   $('btnPreviewClose').addEventListener('click', closePrintPreviewModal);
   $('ppBackdrop').addEventListener('click', closePrintPreviewModal);
   document.addEventListener('keydown', e => {
@@ -433,21 +458,21 @@ function bindEvents() {
   });
 
   $('btnPreviewDownload').addEventListener('click', () => {
-    const snap = collectCurrentCalcSheetSnapshot();
-    const html = buildStandaloneCalcSheetHtml(snap);
-    const filename = buildCalcSheetFilename(snap.section, state);
-    downloadCalcSheetHtml(html, filename);
+    const section = getCurrentSection();
+    const result = checkMemberCoP2011(section, state);
+    const { bytes, filename } = buildCalcSheetPdf(section, result, state);
+    downloadPdfBytes(bytes, filename);
     $('ppFeedback').textContent = t('printDownloadDone');
   });
 
   $('btnPreviewShare').addEventListener('click', async () => {
-    const snap = collectCurrentCalcSheetSnapshot();
-    const html = buildStandaloneCalcSheetHtml(snap);
-    const filename = buildCalcSheetFilename(snap.section, state);
-    const title = `CoP Steel 2011 — ${state.projectRef || 'Member'} (${snap.section.family} ${snap.section.name})`;
-    const text = `${title} — HKBD CoP Steel 2011 Calculation Sheet`;
-    const outcome = await shareCalcSheetHtml({ html, filename, title, text });
-    if (outcome.status === 'fallback_download') {
+    const section = getCurrentSection();
+    const result = checkMemberCoP2011(section, state);
+    const { bytes, filename } = buildCalcSheetPdf(section, result, state);
+    const title = `CoP Steel 2011 - ${state.projectRef || 'Member'} (${section.family} ${section.name})`;
+    const text = `${title} - HKBD CoP Steel 2011 Calculation Sheet (PDF)`;
+    const outcome = await sharePdfBytes({ bytes, filename, title, text });
+    if (outcome.status === 'downloaded') {
       $('ppFeedback').textContent = t('printShareFallback');
     } else if (outcome.status === 'shared') {
       $('ppFeedback').textContent = '';
